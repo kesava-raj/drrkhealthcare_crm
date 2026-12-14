@@ -10,14 +10,10 @@ import {
   Lock,
   Eye,
   EyeOff,
-  LogIn,
   AlertTriangle,
   RefreshCw,
-  ShieldCheck,
   UserCheck,
-  Package,
-  ShoppingCart,
-  BookOpen,
+  ShieldCheck,
 } from 'lucide-react';
 
 export default function LoginPage() {
@@ -26,9 +22,11 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [forgotNotice, setForgotNotice] = useState(false);
   const [showStaffQuickAccess, setShowStaffQuickAccess] = useState(false);
 
   useEffect(() => {
@@ -40,6 +38,7 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setForgotNotice(false);
     setSubmitting(true);
     try {
       const res = await login(email, password);
@@ -54,174 +53,183 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F4F7F5] via-[#F5F7F6] to-[#E9F1EC] flex items-center justify-center p-4 sm:p-8">
-      <div className="w-full max-w-[920px] grid grid-cols-1 md:grid-cols-12 bg-white rounded-[28px] border border-gray-200/80 shadow-[0_24px_60px_-15px_rgba(19,42,36,0.14)] overflow-hidden">
-        {/* Left Forest Brand Panel */}
-        <div className="md:col-span-5 bg-gradient-to-br from-[#193B33] via-[#142F28] to-[#0E221D] text-white p-8 sm:p-9 flex flex-col justify-between gap-7 relative overflow-hidden">
-          <div className="space-y-6 relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-xs shrink-0">
-                <Plus className="w-6 h-6 stroke-[3]" />
-              </div>
-              <div>
-                <h1 className="text-lg font-black tracking-tight leading-none">DRRK Care</h1>
-                <p className="text-[11px] text-[#9EB3AC] mt-1">Pharmacy Inventory &amp; POS</p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-[#D9F378] text-[10px] font-bold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {isConfigured ? 'Supabase Auth Connected' : 'Local Mode Active'}
-              </span>
-              <h2 className="text-2xl font-black leading-tight tracking-tight">
-                Smart Pharmacy Stock &amp; Billing
-              </h2>
-              <p className="text-xs text-[#B5C7C1] leading-relaxed">
-                Real-time inventory tracking, FEFO batch dispensing, stock ledger analytics, and
-                double-entry accounts in one workspace.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-1">
-              <div className="rounded-xl bg-white/8 border border-white/10 p-2.5 text-center">
-                <Package className="w-4 h-4 text-[#D9F378] mx-auto mb-1" />
-                <span className="text-[10px] font-bold text-white/90 block">Inventory</span>
-              </div>
-              <div className="rounded-xl bg-white/8 border border-white/10 p-2.5 text-center">
-                <ShoppingCart className="w-4 h-4 text-[#D9F378] mx-auto mb-1" />
-                <span className="text-[10px] font-bold text-white/90 block">FEFO POS</span>
-              </div>
-              <div className="rounded-xl bg-white/8 border border-white/10 p-2.5 text-center">
-                <BookOpen className="w-4 h-4 text-[#D9F378] mx-auto mb-1" />
-                <span className="text-[10px] font-bold text-white/90 block">Accounts</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white/8 border border-white/10 p-4 space-y-1.5 text-[11px] relative z-10">
-            <p className="font-extrabold text-[#D9F378] text-[10px] uppercase tracking-wider mb-1">
-              Authorized Roles
-            </p>
-            <p className="text-[#B5C7C1]">
-              • <strong className="text-white">Admin</strong>: Dr. Ramkumar
-            </p>
-            <p className="text-[#B5C7C1]">
-              • <strong className="text-white">Pharmacists</strong>: Uma, Abishek
-            </p>
-            <p className="text-[#B5C7C1]">
-              • <strong className="text-white">Accountants</strong>: Ruba, Gokila
-            </p>
+    <div className="min-h-screen bg-gradient-to-br from-[#DCE8E1] via-[#F2F6F4] to-[#E3EDE7] flex items-center justify-center p-4 sm:p-8">
+      <div className="w-full max-w-[940px] bg-white rounded-[28px] border border-white/80 shadow-[0_28px_70px_-15px_rgba(19,42,36,0.18)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:min-h-[580px]">
+        {/* Mobile Top Illustration Banner (hidden on Desktop) */}
+        <div className="lg:hidden relative h-52 sm:h-64 bg-[#132A24] overflow-hidden">
+          <img
+            src="/images/pharmacy-login-hero.jpg"
+            alt="DRRK Care Pharmacy Illustration"
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#132A24]/45 via-transparent to-transparent" />
+          <div className="absolute top-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#132A24]/80 backdrop-blur-xs border border-white/15 text-white">
+            <span className="w-5 h-5 rounded-md bg-[#D9F378] text-[#132A24] flex items-center justify-center">
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            </span>
+            <span className="text-xs font-black tracking-tight">DRRK Care</span>
           </div>
         </div>
 
-        {/* Right Sign-In Form Panel */}
-        <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center space-y-6 bg-white">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-black text-[#132A24] tracking-tight">Staff Sign In</h2>
-            <p className="text-xs text-gray-500">
-              Sign in with your Supabase Authentication email and password.
-            </p>
-          </div>
+        {/* Left Side: Clean Sign-In Form (overlaps rounded-top on Mobile matching reference) */}
+        <div className="lg:col-span-6 -mt-6 lg:mt-0 relative z-10 rounded-t-[28px] lg:rounded-none bg-white px-6 pt-7 pb-8 sm:px-10 sm:py-10 lg:px-12 flex flex-col justify-center">
+          <div className="w-full max-w-sm mx-auto space-y-5">
+            {/* Brand & Heading */}
+            <div className="space-y-3">
+              <div className="hidden lg:inline-flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-2xs">
+                  <Plus className="w-5 h-5 stroke-[3]" />
+                </span>
+                <span className="text-sm font-black tracking-tight text-[#132A24]">
+                  DRRK Care
+                </span>
+                <span className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+                  <ShieldCheck className="w-3 h-3" />
+                  {isConfigured ? 'Supabase Auth' : 'Local Mode'}
+                </span>
+              </div>
 
-          {errorMsg && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-center gap-2.5 text-xs text-rose-800">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span className="font-semibold">{errorMsg}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-extrabold text-[#132A24] mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@drrkhealthcare.com"
-                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 bg-[#F5F7F6] text-sm font-medium text-[#132A24] placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-[#D9F378] focus:border-[#132A24]/30 transition"
-                />
+              <div className="text-center lg:text-left">
+                <h1 className="text-xl sm:text-2xl font-black text-[#132A24] tracking-tight">
+                  Sign In to your Account
+                </h1>
+                <p className="text-xs text-gray-400 mt-1">
+                  Manage pharmacy stock, register analytics, and counter billing.
+                </p>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-extrabold text-[#132A24] mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full pl-10 pr-11 py-3 rounded-xl border border-gray-200 bg-[#F5F7F6] text-sm font-medium text-[#132A24] placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-[#D9F378] focus:border-[#132A24]/30 transition"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#132A24] transition"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center gap-2 text-xs text-rose-800">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-semibold">{errorMsg}</span>
               </div>
-            </div>
+            )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 rounded-xl bg-[#132A24] hover:bg-[#1D3E37] text-[#D9F378] text-xs font-black flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-50 mt-2"
-            >
-              {submitting ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <LogIn className="w-4 h-4" />
-              )}
-              <span>{submitting ? 'Signing In...' : 'Sign In to DRRK Care'}</span>
-            </button>
-          </form>
+            {forgotNotice && (
+              <div className="p-3 rounded-xl bg-[#F5F7F6] border border-gray-200 text-[11px] text-[#132A24]">
+                Password resets are managed by <strong>Dr. Ramkumar (Admin)</strong> inside Supabase
+                Authentication or the Staff &amp; Roles console.
+              </div>
+            )}
 
-          {/* Subtle Footer / Temporary Access */}
-          <div className="pt-4 border-t border-gray-100 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-extrabold text-[#132A24] mb-1.5">
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter Email"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-semibold text-[#132A24] placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-[#D9F378] focus:bg-white transition"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-extrabold text-[#132A24]">
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setForgotNotice((v) => !v)}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter Password"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-semibold text-[#132A24] placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-[#D9F378] focus:bg-white transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#132A24]"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-gray-600 font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="rounded border-gray-300 text-[#132A24] focus:ring-[#D9F378]"
+                />
+                <span>Remember me</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-[#132A24] hover:bg-[#1D3E37] text-[#D9F378] text-xs font-black tracking-wide uppercase flex items-center justify-center gap-2 shadow-md transition disabled:opacity-50"
+              >
+                {submitting && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
+              </button>
+            </form>
+
+            {/* Quick Staff Access toggle (while creating users in Supabase) */}
+            <div className="pt-2 text-center lg:text-left">
               <button
                 type="button"
                 onClick={() => setShowStaffQuickAccess((s) => !s)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-[#132A24] transition"
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-[#132A24] transition"
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>
                   {showStaffQuickAccess ? 'Hide Quick Staff Access' : 'Quick Staff Access'}
                 </span>
               </button>
-              <span className="text-[11px] text-gray-400">DRRK Healthcare Pharmacy</span>
-            </div>
 
-            {showStaffQuickAccess && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {INITIAL_TEST_PROFILES.map((prof) => (
-                  <button
-                    key={prof.id}
-                    type="button"
-                    onClick={() => {
-                      switchTestProfile(prof.id);
-                      router.replace('/');
-                    }}
-                    className="text-left px-3 py-2.5 rounded-xl border border-gray-200 hover:border-[#132A24] hover:bg-[#F5F7F6] transition"
-                  >
-                    <p className="text-xs font-extrabold text-[#132A24]">{prof.full_name}</p>
-                    <p className="text-[10px] text-gray-400 truncate">{prof.email}</p>
-                  </button>
-                ))}
-              </div>
-            )}
+              {showStaffQuickAccess && (
+                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-left">
+                  {INITIAL_TEST_PROFILES.map((prof) => (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      onClick={() => {
+                        switchTestProfile(prof.id);
+                        router.replace('/');
+                      }}
+                      className="px-2.5 py-2 rounded-xl border border-gray-200 hover:border-[#132A24] hover:bg-[#F5F7F6] transition"
+                    >
+                      <p className="text-[11px] font-extrabold text-[#132A24] truncate">
+                        {prof.full_name}
+                      </p>
+                      <p className="text-[9px] text-gray-400 truncate">{prof.email}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Side (Desktop): Curved Oval Medical Illustration matching reference */}
+        <div className="hidden lg:block lg:col-span-6 relative bg-white overflow-hidden">
+          <div className="absolute -inset-y-10 left-3 -right-4 rounded-l-[999px] overflow-hidden bg-[#132A24] shadow-inner">
+            <img
+              src="/images/pharmacy-login-hero.jpg"
+              alt="DRRK Care Medical Pharmacy Illustration"
+              className="w-full h-full object-cover object-center"
+            />
           </div>
         </div>
       </div>

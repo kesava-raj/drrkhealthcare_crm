@@ -52,6 +52,8 @@ export default function BillingPOSPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [quickCategory, setQuickCategory] = useState('All');
+  const [quickMedicineId, setQuickMedicineId] = useState('');
   const [ordersSearch, setOrdersSearch] = useState('');
 
   // Cart state
@@ -104,8 +106,20 @@ export default function BillingPOSPage() {
         const matchesCat = categoryFilter === 'All' || m.category === categoryFilter;
         return matchesSearch && matchesCat;
       })
-      .slice(0, 60);
+      .sort((a, b) => {
+        const aIn = (a.total_stock || 0) > 0 ? 1 : 0;
+        const bIn = (b.total_stock || 0) > 0 ? 1 : 0;
+        if (aIn !== bIn) return bIn - aIn;
+        return a.name.localeCompare(b.name);
+      })
+      .slice(0, q ? 120 : 80);
   }, [medicines, searchQuery, categoryFilter]);
+
+  const quickAddMedicines = useMemo(() => {
+    return medicines
+      .filter((m) => (m.total_stock || 0) > 0 && (quickCategory === 'All' || m.category === quickCategory))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [medicines, quickCategory]);
 
   const filteredSales = useMemo(() => {
     const q = ordersSearch.toLowerCase().trim();
@@ -611,12 +625,67 @@ export default function BillingPOSPage() {
               </div>
             </div>
 
+            {/* Quick Add Medicine Directly Inside Current Bill */}
+            <div className="p-3.5 bg-[#FAFBFA] border-b border-gray-100 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-extrabold text-gray-500 uppercase tracking-wider">
+                <span>Quick Add Medicine</span>
+                <span>{quickAddMedicines.length} in stock</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <select
+                  value={quickCategory}
+                  onChange={(e) => {
+                    setQuickCategory(e.target.value);
+                    setQuickMedicineId('');
+                  }}
+                  aria-label="Filter bill medicine by category"
+                  className="sm:col-span-4 px-2.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#132A24]"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat === 'All' ? 'All Categories' : cat}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={quickMedicineId || quickAddMedicines[0]?.id || ''}
+                  onChange={(e) => setQuickMedicineId(e.target.value)}
+                  aria-label="Choose medicine to add to bill"
+                  className="sm:col-span-5 px-2.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#132A24]"
+                >
+                  {quickAddMedicines.length === 0 ? (
+                    <option value="">No in-stock medicine</option>
+                  ) : (
+                    quickAddMedicines.map((med) => (
+                      <option key={med.id} value={med.id}>
+                        {med.name} (Bal: {med.total_stock})
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  disabled={quickAddMedicines.length === 0}
+                  onClick={() => {
+                    const target =
+                      quickAddMedicines.find((m) => m.id === (quickMedicineId || quickAddMedicines[0]?.id)) ||
+                      quickAddMedicines[0];
+                    if (target) handleAddToCart(target);
+                  }}
+                  className="sm:col-span-3 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold disabled:opacity-50 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add to Bill</span>
+                </button>
+              </div>
+            </div>
+
             {/* Cart Items */}
             <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
               {cart.length === 0 ? (
-                <div className="py-6 sm:py-10 text-center text-xs text-gray-400">
+                <div className="py-6 sm:py-8 text-center text-xs text-gray-400 px-4">
                   <ShoppingCart className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-                  Tap &ldquo;+ Add to Bill&rdquo; on any medicine to build a bill.
+                  Use the drop box above or tap &ldquo;+ Add to Bill&rdquo; on any medicine card to build a bill.
                 </div>
               ) : (
                 cart.map((item, idx) => (

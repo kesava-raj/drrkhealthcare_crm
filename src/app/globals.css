@@ -43,21 +43,31 @@ html.dark body {
 }
 
 html.dark .bg-\[\#F5F7F6\],
-html.dark .bg-\[\#FAFBFA\] {
-  background-color: #12231e !important;
+html.dark .bg-\[\#FAFBFA\],
+html.dark .bg-gray-50,
+html.dark .bg-gray-50\/50,
+html.dark .bg-gray-50\/40,
+html.dark .bg-gray-100 {
+  background-color: #132620 !important;
 }
 
-html.dark .bg-white {
+html.dark .bg-white,
+html.dark .bg-white\/85,
+html.dark .bg-white\/80 {
   background-color: #10201b !important;
+}
+
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-gray-50\/60:hover,
+html.dark .hover\:bg-gray-200\/70:hover,
+html.dark .hover\:bg-gray-100:hover {
+  background-color: #183029 !important;
 }
 
 html.dark .border-gray-200,
 html.dark .border-gray-200\/70,
 html.dark .border-gray-200\/80,
-html.dark .border-gray-100 {
-  border-color: #1f3931 !important;
-}
-
+html.dark .border-gray-100,
 html.dark .divide-gray-100 > :not(:last-child) {
   border-color: #1f3931 !important;
 }
@@ -76,6 +86,21 @@ html.dark .text-gray-600 {
 html.dark .text-gray-500,
 html.dark .text-gray-400 {
   color: #86a39a !important;
+}
+
+/* Preserve dark text readability inside bright lime pills & light status badges */
+html.dark .bg-\[\#D9F378\],
+html.dark .bg-\[\#D9F378\] *,
+html.dark .bg-\[\#D9F378\]\/40,
+html.dark .bg-\[\#D9F378\]\/40 *,
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-100,
+html.dark .bg-amber-50,
+html.dark .bg-amber-100,
+html.dark .bg-rose-50,
+html.dark .bg-rose-100,
+html.dark .bg-sky-50 {
+  color: #132a24 !important;
 }
 
 html.dark input,

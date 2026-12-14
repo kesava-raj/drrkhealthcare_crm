@@ -160,7 +160,19 @@ export async function POST(request: Request) {
     let totalTax = 0;
     let totalCogs = 0;
 
-    const validatedItems = items.map((item: any) => {
+    interface ValidatedSaleItem {
+      medicine_id: string;
+      batch_id: string;
+      quantity: number;
+      unit_price: number;
+      mrp: number;
+      tax_percentage: number;
+      total_amount: number;
+      medicine_name?: string;
+      batch_number?: string;
+    }
+
+    const validatedItems: ValidatedSaleItem[] = items.map((item: any) => {
       const batch = batchMap.get(item.batch_id);
       const qty = parseInt(item.quantity, 10);
       const unitPrice = parseFloat(item.unit_price || item.mrp || 0);

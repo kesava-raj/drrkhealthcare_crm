@@ -61,6 +61,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [alerts, setAlerts] = useState<{ lowStock: Medicine[]; outOfStock: Medicine[] }>({
     lowStock: [],
@@ -234,14 +235,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
 
-          <Link
-            href="/audit"
-            onClick={() => isMobile && setMobileOpen(false)}
-            className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#B5C7C1] hover:text-white hover:bg-white/8 transition"
+          <button
+            type="button"
+            onClick={() => {
+              setGuideOpen(true);
+              if (isMobile) setMobileOpen(false);
+            }}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#B5C7C1] hover:text-white hover:bg-white/8 transition text-left"
           >
             <HelpCircle className="w-4 h-4 shrink-0 text-[#9EB3AC]" />
             {(!collapsed || isMobile) && <span>Register Guide</span>}
-          </Link>
+          </button>
         </div>
       </nav>
 
@@ -518,6 +522,115 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {/* Page Body */}
         <main className="flex-1 px-3 sm:px-6 pb-8 pt-2">{children}</main>
       </div>
+
+      {/* Interactive Stock Register & CRM Guide Modal */}
+      {guideOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setGuideOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl border border-gray-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#132A24] text-white px-6 py-5 flex items-center justify-between sticky top-0 z-10">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-black">DRRK Stock Register &amp; CRM Guide</h2>
+                  <p className="text-[11px] text-[#9EB3AC]">
+                    Live workflow synced with STOCK REGISTER (1).xlsx &amp; Supabase
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuideOpen(false)}
+                className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition"
+                aria-label="Close guide"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-xs text-gray-700">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-4 rounded-2xl bg-[#F5F7F6] border border-gray-200/70 space-y-1.5">
+                  <p className="font-black text-[#132A24] text-sm">1. Add / Restock Stock</p>
+                  <p className="text-gray-600 leading-relaxed">
+                    Open <strong>Stock Entry</strong>, pick <strong>Category → Medicine</strong> (or choose{' '}
+                    <strong>Add New Medicine</strong>), enter <code>RECEIVED</code>, <code>AMOUNT</code>,{' '}
+                    <code>MRP</code>, <code>FREE</code>, <code>USED</code>, <code>BILL</code>, <code>SELL</code>, click{' '}
+                    <strong>+ Add to List</strong>, and hit <strong>Save Stock Entry</strong>.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#F5F7F6] border border-gray-200/70 space-y-1.5">
+                  <p className="font-black text-[#132A24] text-sm">2. Counter POS Billing</p>
+                  <p className="text-gray-600 leading-relaxed">
+                    Open <strong>POS &amp; Orders</strong>. Use <strong>Quick Add Medicine</strong> inside{' '}
+                    <strong>Current Bill</strong> or click <strong>+ Add to Bill</strong> on any medicine card. FEFO
+                    automatically selects the earliest-expiring batch and updates the register.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#F5F7F6] border border-gray-200/70 space-y-1.5">
+                  <p className="font-black text-[#132A24] text-sm">3. Register Analytics &amp; Export</p>
+                  <p className="text-gray-600 leading-relaxed">
+                    Open <strong>Stock Ledger</strong> (Admin / Accountant) to filter by Category or Medicine Drop Box,
+                    inspect Bought vs Sold growth/downfall graphs, and export live <code>.xlsx</code> sheets.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#F5F7F6] border border-gray-200/70 space-y-1.5">
+                  <p className="font-black text-[#132A24] text-sm">4. Team Roles &amp; Permissions</p>
+                  <p className="text-gray-600 leading-relaxed">
+                    Switch profiles in the top-right menu: <strong>Dr. Ramkumar</strong> (Admin/Full Access),{' '}
+                    <strong>Uma &amp; Abishek</strong> (Pharmacists: Products, Stock Entry, POS),{' '}
+                    <strong>Ruba &amp; Gokila</strong> (Accountants: Ledger, Audit, Accounts).
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[#132A24]/5 border border-[#132A24]/15">
+                <p className="font-extrabold text-[#132A24] mb-1">Excel 10-Column Register Formula</p>
+                <p className="font-mono text-[11px] text-gray-600">
+                  BALANCE = Previous Balance + RECEIVED + FREE − USED &nbsp;|&nbsp; BILL = RECEIVED × AMOUNT &nbsp;|&nbsp;
+                  SELL = USED × MRP
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <Link
+                  href="/stock-entry"
+                  onClick={() => setGuideOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] font-extrabold transition"
+                >
+                  Open Stock Entry
+                </Link>
+                <Link
+                  href="/billing"
+                  onClick={() => setGuideOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-[#132A24] hover:bg-[#1D3E37] text-white font-extrabold transition"
+                >
+                  Open POS Billing
+                </Link>
+                {canViewAudit && (
+                  <Link
+                    href="/audit"
+                    onClick={() => setGuideOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-[#132A24] font-extrabold transition"
+                  >
+                    Open Stock Ledger
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

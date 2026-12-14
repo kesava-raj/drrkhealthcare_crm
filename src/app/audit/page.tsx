@@ -1,9 +1,24 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AuditLogEntry, StockMovement } from '@/types/database';
-import { fetchAuditLogs, fetchStockMovements } from '@/lib/data-service';
+import * as XLSX from 'xlsx';
+import { AuditLogEntry, StockMovement, Medicine, Supplier, Batch, RegisterLedgerEntry, RegisterMedicineTotal } from '@/types/database';
+import {
+  fetchAuditLogs,
+  fetchStockMovements,
+  fetchMedicines,
+  fetchSuppliers,
+  fetchAllRegisterEntries,
+  fetchAllRegisterTotals,
+  saveMedicine,
+  softDeleteMedicine,
+  saveBatch,
+  softDeleteBatch,
+  subscribeToRealtimeUpdates,
+} from '@/lib/data-service';
 import { useAuth } from '@/lib/auth-context';
+import MedicineAnalyticsPanel from '@/components/inventory/MedicineAnalyticsPanel';
+import MedicineDetailModal from '@/components/inventory/MedicineDetailModal';
 import { 
   History, 
   Lock, 
@@ -19,14 +34,27 @@ import {
   Search,
   Package,
   Layers,
-  Filter
+  Filter,
+  Table2,
+  Download,
+  Plus
 } from 'lucide-react';
 
 export default function AuditLogPage() {
-  const { canViewAudit, role, switchTestRole } = useAuth();
+  const { canViewAudit, switchTestRole, user } = useAuth();
   
-  // Tab state: 'system' for database changes, 'movements' for Stock In/Out movements
-  const [activeTab, setActiveTab] = useState<'system' | 'movements'>('movements');
+  // Tab state: 'register' (full 10-column Excel register), 'movements', 'system'
+  const [activeTab, setActiveTab] = useState<'register' | 'movements' | 'system'>('register');
+
+  // Excel Register state
+  const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [registerEntries, setRegisterEntries] = useState<RegisterLedgerEntry[]>([]);
+  const [registerTotals, setRegisterTotals] = useState<RegisterMedicineTotal[]>([]);
+  const [regSearch, setRegSearch] = useState('');
+  const [regCategory, setRegCategory] = useState('ALL');
+  const [selectedRegMedId, setSelectedRegMedId] = useState<string>('bbbbbbbb-0000-4000-8000-000000000001');
+  const [selectedMedicineForDetail, setSelectedMedicineForDetail] = useState<Medicine | null>(null);
 
   // System audit logs
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -38,14 +66,33 @@ export default function AuditLogPage() {
   const [loadingMovements, setLoadingMovements] = useState(true);
   const [movementSearch, setMovementSearch] = useState('');
   const [movementFilterType, setMovementFilterType] = useState('ALL');
+  const [selectedMonth, setSelectedMonth] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [showAllMovements, setShowAllMovements] = useState(false);
+
+  const handleMonthChange = (monthVal: string) => {
+    setSelectedMonth(monthVal);
+    if (monthVal === 'ALL') {
+      setDateFrom('');
+      setDateTo('');
+    } else {
+      const [y, m] = monthVal.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      setDateFrom(`${monthVal}-01`);
+      setDateTo(`${monthVal}-${String(lastDay).padStart(2, '0')}`);
+    }
+  };
 
   const loadAll = async () => {
     setLoadingLogs(true);
     setLoadingMovements(true);
 
-    const [auditData, movementsData] = await Promise.all([
+    const [auditData, movementsData, medsData, supsData] = await Promise.all([
       fetchAuditLogs(),
       fetchStockMovements(),
+      fetchMedicines(),
+      fetchSuppliers(),
     ]);
 
     setLogs(auditData);
@@ -53,11 +100,66 @@ export default function AuditLogPage() {
 
     setMovements(movementsData.movements);
     setLoadingMovements(false);
+
+    setMedicines(medsData);
+    setSuppliers(supsData);
+    setRegisterEntries(fetchAllRegisterEntries());
+    setRegisterTotals(fetchAllRegisterTotals());
+
+    if (selectedMedicineForDetail) {
+      const updated = medsData.find((m) => m.id === selectedMedicineForDetail.id);
+      if (updated) setSelectedMedicineForDetail(updated);
+    }
   };
 
   useEffect(() => {
     loadAll();
+    return subscribeToRealtimeUpdates(loadAll);
   }, []);
+
+  const handleExportRegisterXlsx = () => {
+    const rows: Array<Record<string, string | number>> = [];
+    filteredRegisterMeds.forEach((med) => {
+      const entries = registerByMed.entriesMap.get(med.id) || [];
+      const total = registerByMed.totalsMap.get(med.id);
+      entries.forEach((e) => {
+        rows.push({
+          MEDICINE: med.name,
+          CATEGORY: med.category,
+          MONTH: e.month || e.period,
+          RECEIVED: e.received_raw || (e.received > 0 ? e.received : ''),
+          AMOUNT: e.raw_amount || e.unit_cost || '',
+          MRP: e.raw_mrp || e.mrp || '',
+          FREE: e.free_raw || (e.free > 0 ? e.free : ''),
+          USED: e.used_raw || (e.used > 0 ? e.used : ''),
+          BILL: e.bill_raw || (e.bill_amount > 0 ? e.bill_amount : ''),
+          SELL: e.sell_raw || (e.sell_amount > 0 ? e.sell_amount : ''),
+          BALANCE: e.balance_raw || '',
+          CLOSING_AMOUNT: e.closing_value_raw || (e.closing_value > 0 ? e.closing_value : ''),
+        });
+      });
+      if (total) {
+        rows.push({
+          MEDICINE: med.name,
+          CATEGORY: med.category,
+          MONTH: 'TOTAL',
+          RECEIVED: total.received,
+          AMOUNT: '',
+          MRP: '',
+          FREE: total.free || '',
+          USED: total.used,
+          BILL: total.bill || '',
+          SELL: total.sell || '',
+          BALANCE: total.balance_display,
+          CLOSING_AMOUNT: total.closing_amount || '',
+        });
+      }
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Live Stock Register');
+    XLSX.writeFile(wb, `DRRK_Live_Stock_Register_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 
   // Filtered movements
   const filteredMovements = useMemo(() => {
@@ -75,20 +177,85 @@ export default function AuditLogPage() {
         return false;
       }
 
+      const d = (m.created_at || '').slice(0, 10);
+      if (dateFrom && d < dateFrom) return false;
+      if (dateTo && d > dateTo) return false;
+
       return true;
     });
-  }, [movements, movementSearch, movementFilterType]);
+  }, [movements, movementSearch, movementFilterType, dateFrom, dateTo]);
 
-  // Movement metrics
+  // Movement metrics (computed for active date/type filter)
   const movementStats = useMemo(() => {
     let inQty = 0;
     let outQty = 0;
-    movements.forEach((m) => {
+    filteredMovements.forEach((m) => {
       if (m.quantity_change > 0) inQty += m.quantity_change;
       else outQty += Math.abs(m.quantity_change);
     });
-    return { inQty, outQty, count: movements.length };
-  }, [movements]);
+    return { inQty, outQty, count: filteredMovements.length };
+  }, [filteredMovements]);
+
+  const visibleMovements = useMemo(() => {
+    return showAllMovements ? filteredMovements : filteredMovements.slice(0, 100);
+  }, [filteredMovements, showAllMovements]);
+
+  const registerByMed = useMemo(() => {
+    const entriesMap = new Map<string, RegisterLedgerEntry[]>();
+    registerEntries.forEach((e) => {
+      const arr = entriesMap.get(e.medicine_id) || [];
+      arr.push(e);
+      entriesMap.set(e.medicine_id, arr);
+    });
+    const totalsMap = new Map<string, RegisterMedicineTotal>();
+    registerTotals.forEach((t) => totalsMap.set(t.medicine_id, t));
+    return { entriesMap, totalsMap };
+  }, [registerEntries, registerTotals]);
+
+  const regCategories = useMemo(() => {
+    const set = new Set(medicines.map((m) => m.category).filter(Boolean));
+    return ['ALL', ...Array.from(set).sort()];
+  }, [medicines]);
+
+  const filteredRegisterMeds = useMemo(() => {
+    const q = regSearch.toLowerCase().trim();
+    return medicines.filter((m) => {
+      if (regCategory !== 'ALL' && m.category !== regCategory) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q) ||
+        (m.batches?.[0]?.batch_number || '').toLowerCase().includes(q)
+      );
+    });
+  }, [medicines, regSearch, regCategory]);
+
+  const groupedRegisterMeds = useMemo(() => {
+    const map = new Map<string, Medicine[]>();
+    filteredRegisterMeds.forEach((m) => {
+      const cat = m.category || 'Other';
+      const arr = map.get(cat) || [];
+      arr.push(m);
+      map.set(cat, arr);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [filteredRegisterMeds]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (filteredRegisterMeds.length > 0) {
+      setSelectedRegMedId(filteredRegisterMeds[0].id);
+    }
+  };
+
+  const activeRegMedicine = useMemo(() => {
+    return (
+      filteredRegisterMeds.find((m) => m.id === selectedRegMedId) ||
+      filteredRegisterMeds[0] ||
+      medicines[0] ||
+      null
+    );
+  }, [filteredRegisterMeds, selectedRegMedId, medicines]);
 
   if (!canViewAudit) {
     return (
@@ -121,47 +288,46 @@ export default function AuditLogPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50/50 pb-16">
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
-        
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <History className="w-6 h-6 text-teal-600" />
-              <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">
-                System Audit &amp; Stock Movements
-              </h1>
-            </div>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
-              Immutable ledger: Track every physical stock movement (In/Out) and system modification.
-            </p>
-          </div>
-
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Tab Switcher: Excel Register vs Date-Wise Movements vs System Audit */}
+        <div className="inline-flex flex-wrap rounded-xl bg-white p-1 border border-gray-200/70 shadow-2xs gap-1">
           <button
             type="button"
-            onClick={loadAll}
-            className="px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 shadow-xs transition self-start sm:self-auto"
+            onClick={() => setActiveTab('register')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
+              activeTab === 'register'
+                ? 'bg-[#132A24] text-white'
+                : 'text-gray-600 hover:text-[#132A24]'
+            }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs || loadingMovements ? 'animate-spin text-teal-600' : ''}`} />
-            <span>Refresh Audit Feed</span>
+            <Table2 className="w-4 h-4" />
+            <span>Excel Stock Register</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                activeTab === 'register' ? 'bg-[#D9F378] text-[#132A24]' : 'bg-gray-100 text-gray-700'
+              }`}
+            >
+              {medicines.length}
+            </span>
           </button>
-        </div>
 
-        {/* Tab Switcher: Stock Movements vs Database Mutations */}
-        <div className="flex items-center gap-3 border-b border-gray-200 pb-2">
           <button
             type="button"
             onClick={() => setActiveTab('movements')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
               activeTab === 'movements'
-                ? 'bg-teal-600 text-white shadow-sm shadow-teal-100'
-                : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                ? 'bg-[#132A24] text-white'
+                : 'text-gray-600 hover:text-[#132A24]'
             }`}
           >
             <Layers className="w-4 h-4" />
-            <span>Stock In / Out Movement Audit</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${activeTab === 'movements' ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-700'}`}>
+            <span>Date-Wise Movements</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                activeTab === 'movements' ? 'bg-[#D9F378] text-[#132A24]' : 'bg-gray-100 text-gray-700'
+              }`}
+            >
               {movements.length}
             </span>
           </button>
@@ -169,19 +335,148 @@ export default function AuditLogPage() {
           <button
             type="button"
             onClick={() => setActiveTab('system')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
               activeTab === 'system'
-                ? 'bg-teal-600 text-white shadow-sm shadow-teal-100'
-                : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                ? 'bg-[#132A24] text-white'
+                : 'text-gray-600 hover:text-[#132A24]'
             }`}
           >
             <FileText className="w-4 h-4" />
-            <span>Database Mutations (Insert/Update/Delete)</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${activeTab === 'system' ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-700'}`}>
+            <span>System Audit</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                activeTab === 'system' ? 'bg-[#D9F378] text-[#132A24]' : 'bg-gray-100 text-gray-700'
+              }`}
+            >
               {logs.length}
             </span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={loadAll}
+          className="px-3.5 py-2 rounded-full bg-white border border-gray-200 text-xs font-bold text-[#132A24] hover:bg-gray-50 flex items-center gap-1.5 shadow-2xs transition"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs || loadingMovements ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* TAB 0: INTERACTIVE MEDICINE ANALYTICS & REGISTER */}
+      {activeTab === 'register' && (
+        <div className="space-y-4">
+          {/* Toolbar: Categories -> Categorized Medicine Drop Box -> Export -> Search + Search Button */}
+          <div className="bg-white p-4 rounded-2xl border border-gray-200/70 shadow-2xs">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
+              {/* 1. Categories Filter */}
+              <div className="lg:col-span-2">
+                <select
+                  value={regCategory}
+                  onChange={(e) => setRegCategory(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs font-bold border border-gray-200 rounded-full bg-[#F5F7F6] text-[#132A24] focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+                  aria-label="Filter by category"
+                >
+                  {regCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c === 'ALL' ? 'All Categories' : c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. Categorized Medicine Drop Box */}
+              <div className="lg:col-span-4">
+                <select
+                  value={activeRegMedicine?.id || ''}
+                  onChange={(e) => setSelectedRegMedId(e.target.value)}
+                  className="w-full px-4 py-2.5 text-xs font-extrabold border border-gray-200 rounded-full bg-[#132A24] text-white focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+                  aria-label="Select medicine"
+                >
+                  {groupedRegisterMeds.map(([catName, catMeds]) => (
+                    <optgroup key={catName} label={`${catName} (${catMeds.length})`} className="bg-white text-[#132A24]">
+                      {catMeds.map((m) => {
+                        const tot = registerByMed.totalsMap.get(m.id);
+                        return (
+                          <option key={m.id} value={m.id} className="bg-white text-[#132A24]">
+                            {m.name} — Bal: {tot?.balance_display ?? m.total_stock ?? 0}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              {/* 3. Export Button */}
+              <div className="lg:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleExportRegisterXlsx}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export .xlsx</span>
+                </button>
+              </div>
+
+              {/* 4. Search Input + Search Button */}
+              <form
+                onSubmit={handleSearchSubmit}
+                className="lg:col-span-4 flex items-center gap-2"
+              >
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={regSearch}
+                    onChange={(e) => setRegSearch(e.target.value)}
+                    placeholder="Search medicine..."
+                    className="w-full pl-9 pr-3 py-2.5 text-xs border border-gray-200 rounded-full bg-[#F5F7F6] text-[#132A24] focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#132A24] hover:bg-[#1D3E37] text-white text-xs font-extrabold transition shrink-0"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Search</span>
+                </button>
+              </form>
+            </div>
+          </div>
+
+          {/* Rich Visual Infographics & Growth/Downfall Chart for Selected Medicine */}
+          {activeRegMedicine ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2.5">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#132A24] text-[#D9F378] text-[10px] font-bold font-mono">
+                    {activeRegMedicine.batches?.[0]?.batch_number || 'SR'}
+                  </span>
+                  <h2 className="text-base font-extrabold text-[#132A24]">
+                    {activeRegMedicine.name}
+                  </h2>
+                  <span className="text-xs text-gray-500">
+                    ({activeRegMedicine.category} • {activeRegMedicine.unit_pack_size})
+                  </span>
+                </div>
+              </div>
+
+              <MedicineAnalyticsPanel
+                medicine={activeRegMedicine}
+                entries={registerByMed.entriesMap.get(activeRegMedicine.id) || []}
+                total={registerByMed.totalsMap.get(activeRegMedicine.id) || null}
+                onDailyUpdate={() => setSelectedMedicineForDetail(activeRegMedicine)}
+              />
+            </div>
+          ) : (
+            <div className="bg-white p-12 rounded-2xl border border-gray-200/70 text-center text-xs text-gray-400">
+              No medicines match your search filter.
+            </div>
+          )}
+        </div>
+      )}
 
         {/* TAB A: STOCK MOVEMENTS AUDIT */}
         {activeTab === 'movements' && (
@@ -224,33 +519,92 @@ export default function AuditLogPage() {
             </div>
 
             {/* Filter Bar */}
-            <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={movementSearch}
-                  onChange={(e) => setMovementSearch(e.target.value)}
-                  placeholder="Filter by medicine name, batch number, or reason..."
-                  className="w-full pl-9 pr-3 py-1.5 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-hidden text-gray-900 bg-white"
-                />
+            <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs space-y-2.5">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={movementSearch}
+                    onChange={(e) => setMovementSearch(e.target.value)}
+                    placeholder="Filter by medicine name, batch number, or reason..."
+                    className="w-full pl-9 pr-3 py-1.5 text-xs border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-hidden text-gray-900 bg-white"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Filter className="w-3.5 h-3.5 text-gray-400" />
+                  <select
+                    value={movementFilterType}
+                    onChange={(e) => setMovementFilterType(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-xl font-medium text-gray-700 bg-white focus:ring-2 focus:ring-teal-500 focus:outline-hidden"
+                  >
+                    <option value="ALL">All Types</option>
+                    <option value="initial">Initial Opening Stock</option>
+                    <option value="purchase">Supplier Purchase (In)</option>
+                    <option value="sale">Sales Dispensing (Out)</option>
+                    <option value="adjustment">Stock Adjustment</option>
+                    <option value="return">Return (In / Returned)</option>
+                    <option value="expired_disposal">Expired Disposal (Out)</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Filter className="w-3.5 h-3.5 text-gray-400" />
+              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-gray-100 text-xs">
+                <span className="font-semibold text-gray-500">Date-Wise Filter:</span>
                 <select
-                  value={movementFilterType}
-                  onChange={(e) => setMovementFilterType(e.target.value)}
-                  className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-xl font-medium text-gray-700 bg-white focus:ring-2 focus:ring-teal-500 focus:outline-hidden"
+                  value={selectedMonth}
+                  onChange={(e) => handleMonthChange(e.target.value)}
+                  className="px-2.5 py-1 text-xs border border-gray-300 rounded-lg font-medium text-gray-700 bg-white"
                 >
-                  <option value="ALL">All Types</option>
-                  <option value="initial">Initial Opening Stock</option>
-                  <option value="purchase">Supplier Purchase (In)</option>
-                  <option value="sale">Sales Dispensing (Out)</option>
-                  <option value="adjustment">Stock Adjustment</option>
-                  <option value="return">Return (In)</option>
-                  <option value="expired_disposal">Expired Disposal (Out)</option>
+                  <option value="ALL">All Months (Mar – Dec 2026)</option>
+                  <option value="2026-03">March 2026</option>
+                  <option value="2026-04">April 2026</option>
+                  <option value="2026-05">May 2026</option>
+                  <option value="2026-06">June 2026</option>
+                  <option value="2026-07">July 2026</option>
+                  <option value="2026-08">August 2026</option>
+                  <option value="2026-09">September 2026</option>
+                  <option value="2026-10">October 2026</option>
+                  <option value="2026-11">November 2026</option>
+                  <option value="2026-12">December 2026</option>
                 </select>
+
+                <label className="flex items-center gap-1 text-gray-500">
+                  <span>From:</span>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => {
+                      setSelectedMonth('CUSTOM');
+                      setDateFrom(e.target.value);
+                    }}
+                    className="px-2 py-1 border border-gray-300 rounded-lg bg-white text-gray-800 font-mono text-xs"
+                  />
+                </label>
+
+                <label className="flex items-center gap-1 text-gray-500">
+                  <span>To:</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => {
+                      setSelectedMonth('CUSTOM');
+                      setDateTo(e.target.value);
+                    }}
+                    className="px-2 py-1 border border-gray-300 rounded-lg bg-white text-gray-800 font-mono text-xs"
+                  />
+                </label>
+
+                {(dateFrom || dateTo || selectedMonth !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => handleMonthChange('ALL')}
+                    className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold"
+                  >
+                    Clear Dates
+                  </button>
+                )}
               </div>
             </div>
 
@@ -258,9 +612,9 @@ export default function AuditLogPage() {
             <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
               <div className="px-6 py-3.5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
                 <h2 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                  Live Stock Movements ({filteredMovements.length})
+                  Date-Wise Stock Movements ({visibleMovements.length} of {filteredMovements.length})
                 </h2>
-                <span className="text-xs text-gray-400">Recorded chronologically</span>
+                <span className="text-xs text-gray-400">Sorted newest first</span>
               </div>
 
               {loadingMovements ? (
@@ -269,7 +623,7 @@ export default function AuditLogPage() {
                 <div className="p-12 text-center text-xs text-gray-400">No stock movements match your search.</div>
               ) : (
                 <div className="divide-y divide-gray-100">
-                  {filteredMovements.map((m) => {
+                  {visibleMovements.map((m) => {
                     const isPositive = m.quantity_change > 0;
                     return (
                       <div key={m.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50/60 transition">
@@ -299,9 +653,9 @@ export default function AuditLogPage() {
                               <User className="w-3 h-3 text-gray-400" />
                               <span>{m.created_by_name || 'Staff Member'}</span>
                             </span>
-                            <span className="flex items-center gap-1 text-gray-400">
-                              <Clock className="w-3 h-3" />
-                              <span>{new Date(m.created_at).toLocaleString()}</span>
+                            <span className="flex items-center gap-1 text-gray-600 font-mono">
+                              <Clock className="w-3 h-3 text-teal-600" />
+                              <span>{new Date(m.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
                             </span>
                           </div>
                         </div>
@@ -324,6 +678,19 @@ export default function AuditLogPage() {
                       </div>
                     );
                   })}
+                  {filteredMovements.length > 100 && (
+                    <div className="p-4 text-center bg-gray-50">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllMovements((v) => !v)}
+                        className="px-4 py-1.5 rounded-xl bg-white border border-gray-300 text-xs font-bold text-teal-700 hover:bg-teal-50 transition"
+                      >
+                        {showAllMovements
+                          ? 'Show Latest 100 Entries'
+                          : `Show All ${filteredMovements.length} Entries`}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -426,7 +793,29 @@ export default function AuditLogPage() {
           </div>
         )}
 
-      </main>
+      {selectedMedicineForDetail && (
+        <MedicineDetailModal
+          isOpen={Boolean(selectedMedicineForDetail)}
+          onClose={() => setSelectedMedicineForDetail(null)}
+          medicine={selectedMedicineForDetail}
+          suppliers={suppliers}
+          onRefresh={loadAll}
+          onEditMedicine={async () => {}}
+          onDeleteMedicine={async (id) => {
+            await softDeleteMedicine(id, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
+            await loadAll();
+          }}
+          onSaveBatch={async (data) => {
+            const res = await saveBatch(data, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
+            if (res.success) await loadAll();
+            return res;
+          }}
+          onDeleteBatch={async (id) => {
+            await softDeleteBatch(id, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
+            await loadAll();
+          }}
+        />
+      )}
     </div>
   );
 }

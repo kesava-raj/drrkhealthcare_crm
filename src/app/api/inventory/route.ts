@@ -110,6 +110,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     } else if (action === 'save_batch') {
       if (batch.id) {
+        const { data: prevBatch } = await supabase
+          .from('batches')
+          .select('quantity, batch_number, medicine_id, purchase_price, mrp')
+          .eq('id', batch.id)
+          .single();
+
         const { data, error } = await supabase
           .from('batches')
           .update({
@@ -127,6 +133,28 @@ export async function POST(request: Request) {
           .single();
 
         if (error) throw error;
+
+        if (prevBatch && typeof batch.quantity === 'number' && batch.quantity !== prevBatch.quantity) {
+          const diff = batch.quantity - prevBatch.quantity;
+          const baseBatchMove = {
+            medicine_id: prevBatch.medicine_id,
+            batch_id: batch.id,
+            movement_type: 'adjustment',
+            quantity_change: diff,
+            balance_after: batch.quantity,
+            reason: `Batch ${batch.batch_number || prevBatch.batch_number} quantity updated (${prevBatch.quantity} -> ${batch.quantity})`,
+            created_by: userId || null,
+          };
+          const { error: bmErr } = await supabase.from('stock_movements').insert({
+            ...baseBatchMove,
+            unit_cost: batch.purchase_price ?? prevBatch.purchase_price,
+            mrp: batch.mrp ?? prevBatch.mrp,
+          });
+          if (bmErr && (bmErr.message.includes('schema cache') || bmErr.message.includes('does not exist'))) {
+            await supabase.from('stock_movements').insert(baseBatchMove);
+          }
+        }
+
         return NextResponse.json({ success: true, data });
       } else {
         const { data, error } = await supabase

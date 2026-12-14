@@ -82,6 +82,51 @@ export interface StockMovement {
   medicine_name?: string;
   batch_number?: string;
   created_by_name?: string;
+  // Optional daily register breakdown fields
+  free_quantity?: number;
+  unit_cost?: number;
+  mrp?: number;
+  bill_amount?: number;
+  sell_amount?: number;
+}
+
+export interface RegisterLedgerEntry {
+  medicine_id: string;
+  month?: string;
+  period: string;
+  start_date: string;
+  end_date: string;
+  opening_balance: number;
+  received_raw?: string;
+  received: number;
+  raw_amount?: number;
+  raw_mrp?: number;
+  free_raw?: string;
+  free: number;
+  used_raw?: string;
+  used: number;
+  unit_cost: number;
+  mrp: number;
+  bill_raw?: string;
+  bill_amount: number;
+  sell_raw?: string;
+  sell_amount: number;
+  balance_raw?: string;
+  closing_balance: number;
+  closing_value_raw?: string;
+  closing_value: number;
+}
+
+export interface RegisterMedicineTotal {
+  medicine_id: string;
+  received: number;
+  free: number;
+  used: number;
+  bill: number;
+  sell: number;
+  balance: number;
+  balance_display: string;
+  closing_amount: number;
 }
 
 export interface AuditLogEntry {

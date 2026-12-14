@@ -251,18 +251,26 @@ export async function POST(request: Request) {
         .eq('id', vi.batch_id);
 
       // Record Stock OUT movement
-      await supabase
+      const baseMovePayload = {
+        medicine_id: vi.medicine_id,
+        batch_id: vi.batch_id,
+        movement_type: 'sale',
+        quantity_change: -vi.quantity,
+        balance_after: newQty,
+        reason: `Sold in Counter Bill #${billNumber} to ${customer_name || 'Patient'}`,
+        reference_id: saleId,
+        created_by: created_by,
+      };
+      const { error: saleMoveErr } = await supabase
         .from('stock_movements')
         .insert({
-          medicine_id: vi.medicine_id,
-          batch_id: vi.batch_id,
-          movement_type: 'sale',
-          quantity_change: -vi.quantity,
-          balance_after: newQty,
-          reason: `Sold in Counter Bill #${billNumber} to ${customer_name || 'Patient'}`,
-          reference_id: saleId,
-          created_by: created_by,
+          ...baseMovePayload,
+          mrp: vi.unit_price,
+          sell_amount: vi.total_amount,
         });
+      if (saleMoveErr && (saleMoveErr.message.includes('schema cache') || saleMoveErr.message.includes('does not exist'))) {
+        await supabase.from('stock_movements').insert(baseMovePayload);
+      }
     }
 
     // 7. Auto Double-Entry Journal Records

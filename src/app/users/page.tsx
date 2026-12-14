@@ -140,73 +140,69 @@ export default function UsersManagementPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50/50 pb-16">
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
-        
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Users className="w-6 h-6 text-purple-600" />
-              <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">
-                Staff &amp; Role Management
-              </h1>
-            </div>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
-              Strict access control: Admin only. There is NO public registration.
-            </p>
-          </div>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Header Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-gray-500 font-medium">
+          Role-based access control: Admin manages staff accounts &amp; permissions.
+        </p>
 
-          <button
-            type="button"
-            onClick={() => setIsInviteModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md shadow-purple-100 transition"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Create Staff Member</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => setIsInviteModalOpen(true)}
+          className="px-4 py-2 rounded-full bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold flex items-center gap-2 shadow-2xs transition"
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>Create Staff Member</span>
+        </button>
+      </div>
+
+      {message && (
+        <div
+          className={`p-3 rounded-2xl border flex items-center gap-2 text-xs font-medium ${
+            message.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              : 'bg-red-50 text-red-800 border-red-200'
+          }`}
+        >
+          {message.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          )}
+          <span>{message.text}</span>
+        </div>
+      )}
+
+      {/* Roles Summary Cards (Mobile Snap-Scroll) */}
+      <div className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-3 sm:grid sm:grid-cols-3 sm:overflow-visible">
+        <div className="min-w-[76%] sm:min-w-0 snap-start rounded-2xl bg-gradient-to-br from-[#193B33] to-[#112621] text-white p-4 shadow-md">
+          <span className="text-xs font-bold text-[#D9F378] uppercase tracking-wider block">
+            Admin
+          </span>
+          <p className="text-xs text-[#B5C7C1] mt-1">
+            Full control: staff accounts, roles, edits/deletes, audit history, and accounts.
+          </p>
         </div>
 
-        {message && (
-          <div
-            className={`p-3 rounded-xl border flex items-center gap-2 text-xs font-medium ${
-              message.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-red-50 text-red-800 border-red-200'
-            }`}
-          >
-            {message.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-            )}
-            <span>{message.text}</span>
-          </div>
-        )}
-
-        {/* Roles Explanation Banner */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl">
-            <span className="text-xs font-bold text-purple-900 uppercase tracking-wider block">Admin</span>
-            <p className="text-xs text-purple-800 mt-0.5">
-              Full control. Manages staff accounts, assigns roles, edits &amp; deletes records, and views the complete audit history.
-            </p>
-          </div>
-
-          <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl">
-            <span className="text-xs font-bold text-emerald-900 uppercase tracking-wider block">Pharmacist</span>
-            <p className="text-xs text-emerald-800 mt-0.5">
-              Adds and edits medicines and batches. Dispenses stock. Cannot view financial accounts register. Cannot delete records.
-            </p>
-          </div>
-
-          <div className="p-3.5 bg-sky-50/70 border border-sky-200 rounded-xl">
-            <span className="text-xs font-bold text-sky-900 uppercase tracking-wider block">Accountant</span>
-            <p className="text-xs text-sky-800 mt-0.5">
-              Full access to Daybook, Ledger, and Financial Audits. Can view medicine stock levels for stocktake, but CANNOT edit inventory.
-            </p>
-          </div>
+        <div className="min-w-[76%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-4 shadow-2xs">
+          <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">
+            Pharmacist
+          </span>
+          <p className="text-xs text-gray-500 mt-1">
+            Inventory, FEFO batches, stock movements &amp; POS billing. Cannot view accounts.
+          </p>
         </div>
+
+        <div className="min-w-[76%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-4 shadow-2xs">
+          <span className="text-xs font-bold text-sky-800 uppercase tracking-wider block">
+            Accountant
+          </span>
+          <p className="text-xs text-gray-500 mt-1">
+            Full access to Daybook, Accounts &amp; Stock Audit. Read-only on inventory.
+          </p>
+        </div>
+      </div>
 
         {/* Users Table */}
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
@@ -272,8 +268,6 @@ export default function UsersManagementPage() {
             </div>
           )}
         </div>
-
-      </main>
 
       {/* Create Staff Modal */}
       {isInviteModalOpen && (

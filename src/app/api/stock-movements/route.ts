@@ -11,32 +11,23 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Supabase admin client not initialized' }, { status: 500 });
     }
 
-    let query = supabase
-      .from('stock_movements')
-      .select(`
-        id,
-        medicine_id,
-        batch_id,
-        movement_type,
-        quantity_change,
-        balance_after,
-        reason,
-        reference_id,
-        created_by,
-        created_at,
-        medicines ( name ),
-        batches ( batch_number ),
-        profiles ( full_name )
-      `)
-      .order('created_at', { ascending: false });
+    const buildSelectQuery = (includeExtendedCols: boolean) => {
+      const cols = includeExtendedCols
+        ? `id, medicine_id, batch_id, movement_type, quantity_change, balance_after, reason, reference_id, created_by, created_at, free_quantity, unit_cost, mrp, bill_amount, sell_amount, medicines ( name ), batches ( batch_number ), profiles ( full_name )`
+        : `id, medicine_id, batch_id, movement_type, quantity_change, balance_after, reason, reference_id, created_by, created_at, medicines ( name ), batches ( batch_number ), profiles ( full_name )`;
+      let q = supabase
+        .from('stock_movements')
+        .select(cols)
+        .order('created_at', { ascending: false });
+      return medicineId ? q.eq('medicine_id', medicineId) : q.limit(2000);
+    };
 
-    if (medicineId) {
-      query = query.eq('medicine_id', medicineId);
-    } else {
-      query = query.limit(200);
+    let { data, error } = await buildSelectQuery(true);
+    if (error && (error.message.includes('schema cache') || error.message.includes('does not exist'))) {
+      const retry = await buildSelectQuery(false);
+      data = retry.data;
+      error = retry.error;
     }
-
-    const { data, error } = await query;
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -54,6 +45,11 @@ export async function GET(request: Request) {
       reference_id: row.reference_id,
       created_by: row.created_by,
       created_at: row.created_at,
+      free_quantity: row.free_quantity ?? undefined,
+      unit_cost: row.unit_cost !== null && row.unit_cost !== undefined ? Number(row.unit_cost) : undefined,
+      mrp: row.mrp !== null && row.mrp !== undefined ? Number(row.mrp) : undefined,
+      bill_amount: row.bill_amount !== null && row.bill_amount !== undefined ? Number(row.bill_amount) : undefined,
+      sell_amount: row.sell_amount !== null && row.sell_amount !== undefined ? Number(row.sell_amount) : undefined,
       medicine_name: row.medicines?.name || 'Unknown Medicine',
       batch_number: row.batches?.batch_number || 'General Batch',
       created_by_name: row.profiles?.full_name || 'Pharmacy Staff',
@@ -93,9 +89,15 @@ export async function POST(request: Request) {
       batch_id,
       movement_type,
       quantity_change,
+      movement_date,
       reason,
       created_by,
       user_name,
+      free_quantity,
+      unit_cost,
+      mrp,
+      bill_amount,
+      sell_amount,
     } = body;
 
     if (!medicine_id || !quantity_change || !movement_type) {
@@ -112,11 +114,12 @@ export async function POST(request: Request) {
 
     // 1. Fetch current batch or medicine stock to compute new balance
     let currentQty = 0;
-    if (batch_id) {
+    let targetBatchId: string | null = batch_id || null;
+    if (targetBatchId) {
       const { data: batch } = await supabase
         .from('batches')
         .select('id, quantity')
-        .eq('id', batch_id)
+        .eq('id', targetBatchId)
         .single();
       currentQty = batch?.quantity || 0;
     } else {
@@ -130,34 +133,66 @@ export async function POST(request: Request) {
         .limit(1);
 
       if (batches && batches.length > 0) {
+        targetBatchId = batches[0].id;
         currentQty = batches[0].quantity;
       }
     }
 
     const newBalance = Math.max(0, currentQty + quantity_change);
 
-    // 2. Update batch quantity
-    if (batch_id) {
+    // 2. Update batch quantity (and cost/MRP if provided)
+    if (targetBatchId) {
+      const batchUpdate: Record<string, unknown> = {
+        quantity: newBalance,
+        updated_at: new Date().toISOString(),
+      };
+      if (unit_cost && unit_cost > 0) batchUpdate.purchase_price = unit_cost;
+      if (mrp && mrp > 0) batchUpdate.mrp = mrp;
+
       await supabase
         .from('batches')
-        .update({ quantity: newBalance, updated_at: new Date().toISOString() })
-        .eq('id', batch_id);
+        .update(batchUpdate)
+        .eq('id', targetBatchId);
     }
 
     // 3. Insert stock movement record
-    const { data: movement, error: moveError } = await supabase
+    const createdAt = movement_date
+      ? new Date(`${movement_date}T12:00:00.000Z`).toISOString()
+      : new Date().toISOString();
+
+    const basePayload = {
+      medicine_id,
+      batch_id: targetBatchId,
+      movement_type,
+      quantity_change,
+      balance_after: newBalance,
+      reason: reason || 'Manual stock adjustment',
+      created_by: created_by || null,
+      created_at: createdAt,
+    };
+
+    let { data: movement, error: moveError } = await supabase
       .from('stock_movements')
       .insert({
-        medicine_id,
-        batch_id: batch_id || null,
-        movement_type,
-        quantity_change,
-        balance_after: newBalance,
-        reason: reason || 'Manual stock adjustment',
-        created_by: created_by || null,
+        ...basePayload,
+        free_quantity: free_quantity ?? null,
+        unit_cost: unit_cost ?? null,
+        mrp: mrp ?? null,
+        bill_amount: bill_amount ?? null,
+        sell_amount: sell_amount ?? null,
       })
       .select()
       .single();
+
+    if (moveError && (moveError.message.includes('schema cache') || moveError.message.includes('does not exist'))) {
+      const retry = await supabase
+        .from('stock_movements')
+        .insert(basePayload)
+        .select()
+        .single();
+      movement = retry.data;
+      moveError = retry.error;
+    }
 
     if (moveError) {
       return NextResponse.json({ error: moveError.message }, { status: 500 });

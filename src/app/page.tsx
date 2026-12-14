@@ -1,592 +1,603 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Medicine, Supplier, Batch } from '@/types/database';
-import { 
-  fetchMedicines, 
-  fetchSuppliers, 
-  saveMedicine, 
-  softDeleteMedicine, 
-  saveBatch, 
+import Link from 'next/link';
+import {
+  Medicine,
+  Supplier,
+  Batch,
+  StockMovement,
+  Sale,
+  RegisterLedgerEntry,
+} from '@/types/database';
+import {
+  fetchMedicines,
+  fetchSuppliers,
+  fetchStockMovements,
+  fetchSales,
+  fetchAllRegisterEntries,
+  saveMedicine,
+  softDeleteMedicine,
+  saveBatch,
   softDeleteBatch,
-  isSupabaseConfigured 
+  subscribeToRealtimeUpdates,
 } from '@/lib/data-service';
 import { useAuth } from '@/lib/auth-context';
-import ExpiryBadge from '@/components/inventory/ExpiryBadge';
-import AddEditMedicineModal from '@/components/inventory/AddEditMedicineModal';
 import MedicineDetailModal from '@/components/inventory/MedicineDetailModal';
-import { 
-  Search, 
-  Plus, 
-  Filter, 
-  AlertTriangle, 
-  AlertCircle, 
-  CheckCircle2, 
-  Package, 
-  ShieldAlert, 
-  Layers, 
+import AddEditMedicineModal from '@/components/inventory/AddEditMedicineModal';
+import {
+  TrendingUp,
+  Package,
+  ShoppingCart,
+  ArrowUpRight,
+  Eye,
+  MoreVertical,
+  ChevronLeft,
   ChevronRight,
-  RefreshCw,
+  Sparkles,
   ExternalLink,
-  Database,
-  ArrowUpDown,
-  ShoppingCart
+  RefreshCw,
 } from 'lucide-react';
-import Link from 'next/link';
 
-export default function InventoryPage() {
-  const { canEditInventory, role, user } = useAuth();
+const MONTHS = [
+  { key: '2026-03', label: '03', name: 'March' },
+  { key: '2026-04', label: '04', name: 'April' },
+  { key: '2026-05', label: '05', name: 'May' },
+  { key: '2026-06', label: '06', name: 'June' },
+  { key: '2026-07', label: '07', name: 'July' },
+  { key: '2026-08', label: '08', name: 'August' },
+  { key: '2026-09', label: '09', name: 'September' },
+  { key: '2026-10', label: '10', name: 'October' },
+  { key: '2026-11', label: '11', name: 'November' },
+  { key: '2026-12', label: '12', name: 'December' },
+];
+
+export default function OverviewPage() {
+  const { user } = useAuth();
   const currencySymbol = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₹';
 
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [registerEntries, setRegisterEntries] = useState<RegisterLedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters & Search
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'EXPIRING_SOON' | 'EXPIRED' | 'LOW_STOCK' | 'RX_ONLY'>('ALL');
-
-  // Modals
+  const [chartMetric, setChartMetric] = useState<'sell' | 'used'>('sell');
+  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(6); // September default or peak
+  const [selectedMedicineForDetail, setSelectedMedicineForDetail] = useState<Medicine | null>(null);
   const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
   const [selectedMedicineForEdit, setSelectedMedicineForEdit] = useState<Medicine | null>(null);
-  const [selectedMedicineForDetail, setSelectedMedicineForDetail] = useState<Medicine | null>(null);
-  const [showSetupGuide, setShowSetupGuide] = useState(false);
 
-  const loadData = async () => {
+  const loadOverview = async () => {
     setLoading(true);
     try {
-      const [medsData, supsData] = await Promise.all([
+      const [medsData, supsData, movRes, salesData] = await Promise.all([
         fetchMedicines(),
         fetchSuppliers(),
+        fetchStockMovements(),
+        fetchSales(),
       ]);
       setMedicines(medsData);
       setSuppliers(supsData);
-      
-      // Update open detail modal if needed
+      setMovements(movRes.movements);
+      setSales(salesData);
+      setRegisterEntries(fetchAllRegisterEntries());
+
       if (selectedMedicineForDetail) {
-        const refreshedMed = medsData.find((m) => m.id === selectedMedicineForDetail.id);
-        if (refreshedMed) setSelectedMedicineForDetail(refreshedMed);
+        const updated = medsData.find((m) => m.id === selectedMedicineForDetail.id);
+        if (updated) setSelectedMedicineForDetail(updated);
       }
-    } catch (err) {
-      console.error('Error loading inventory data:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    loadOverview();
+    return subscribeToRealtimeUpdates(loadOverview);
   }, []);
 
-  // Summary Metrics
-  const metrics = useMemo(() => {
-    let totalStockPacks = 0;
-    let expiredCount = 0;
-    let expiringSoonCount = 0;
-    let lowStockCount = 0;
+  // Aggregate real Stock Register analytics
+  const analytics = useMemo(() => {
+    let totalClosingMrpValue = 0;
+    let totalUnitsInStock = 0;
+    let inStockItems = 0;
+    let lowStockItems = 0;
 
     for (const m of medicines) {
-      totalStockPacks += m.total_stock || 0;
-      if (m.has_expired) expiredCount++;
-      if (m.has_expiring_soon) expiringSoonCount++;
-      if (m.is_low_stock) lowStockCount++;
+      const stock = m.total_stock || 0;
+      totalUnitsInStock += stock;
+      totalClosingMrpValue += stock * (m.mrp || 0);
+      if (stock > 0) inStockItems++;
+      if (m.is_low_stock) lowStockItems++;
     }
 
-    return {
-      totalMeds: medicines.length,
-      totalStockPacks,
-      expiredCount,
-      expiringSoonCount,
-      lowStockCount,
-    };
-  }, [medicines]);
+    let registerSellTotal = 0;
+    let registerUsedTotal = 0;
+    const byMonth = MONTHS.map((mo) => ({
+      ...mo,
+      sell: 0,
+      used: 0,
+      received: 0,
+    }));
 
-  // Categories list for filter dropdown
-  const categories = useMemo(() => {
-    const set = new Set(medicines.map((m) => m.category).filter(Boolean));
-    return ['ALL', ...Array.from(set)];
-  }, [medicines]);
+    const medSellMap = new Map<string, { sell: number; used: number }>();
 
-  // Filtered medicines
-  const filteredMedicines = useMemo(() => {
-    return medicines.filter((med) => {
-      // Search filter
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        med.name.toLowerCase().includes(q) ||
-        med.generic_name.toLowerCase().includes(q) ||
-        med.manufacturer.toLowerCase().includes(q);
+    for (const r of registerEntries) {
+      registerSellTotal += r.sell_amount || 0;
+      registerUsedTotal += r.used || 0;
 
-      if (!matchesSearch) return false;
-
-      // Category filter
-      if (selectedCategory !== 'ALL' && med.category !== selectedCategory) {
-        return false;
+      const moKey = (r.start_date || '').slice(0, 7);
+      const bucket = byMonth.find((b) => b.key === moKey);
+      if (bucket) {
+        bucket.sell += r.sell_amount || 0;
+        bucket.used += r.used || 0;
+        bucket.received += (r.received || 0) + (r.free || 0);
       }
 
-      // Status filter
-      if (statusFilter === 'EXPIRING_SOON') return med.has_expiring_soon;
-      if (statusFilter === 'EXPIRED') return med.has_expired;
-      if (statusFilter === 'LOW_STOCK') return med.is_low_stock;
-      if (statusFilter === 'RX_ONLY') return med.prescription_required;
+      const prev = medSellMap.get(r.medicine_id) || { sell: 0, used: 0 };
+      prev.sell += r.sell_amount || 0;
+      prev.used += r.used || 0;
+      medSellMap.set(r.medicine_id, prev);
+    }
 
-      return true;
+    const posTotal = sales.reduce((s, sale) => s + (sale.net_amount || 0), 0);
+    const totalSalesRevenue = registerSellTotal + posTotal;
+
+    const topMedicines = medicines
+      .map((m) => {
+        const agg = medSellMap.get(m.id) || { sell: 0, used: 0 };
+        return { medicine: m, sell: agg.sell, used: agg.used };
+      })
+      .sort((a, b) => b.sell - a.sell)
+      .slice(0, 5);
+
+    const maxMonthSell = Math.max(1, ...byMonth.map((b) => b.sell));
+    const maxMonthUsed = Math.max(1, ...byMonth.map((b) => b.used));
+
+    // Find peak month automatically if initial
+    let peakIdx = 0;
+    byMonth.forEach((b, idx) => {
+      if (b.sell > byMonth[peakIdx].sell) peakIdx = idx;
     });
-  }, [medicines, searchQuery, selectedCategory, statusFilter]);
 
-  // Handlers
+    return {
+      totalClosingMrpValue,
+      totalUnitsInStock,
+      inStockItems,
+      lowStockItems,
+      totalSalesRevenue,
+      registerUsedTotal,
+      byMonth,
+      maxMonthSell,
+      maxMonthUsed,
+      peakIdx,
+      topMedicines,
+    };
+  }, [medicines, registerEntries, sales]);
+
+  useEffect(() => {
+    if (analytics.byMonth.length > 0) {
+      setActiveMonthIdx(analytics.peakIdx);
+    }
+  }, [analytics.peakIdx]);
+
+  const activeMonth = analytics.byMonth[activeMonthIdx] || analytics.byMonth[0];
+
   const handleSaveMedicine = async (data: Partial<Medicine>) => {
     const res = await saveMedicine(data, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
-    if (res.success) {
-      await loadData();
-    }
+    if (res.success) await loadOverview();
     return res;
   };
 
   const handleDeleteMedicine = async (id: string) => {
     await softDeleteMedicine(id, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
-    await loadData();
+    await loadOverview();
   };
 
   const handleSaveBatch = async (data: Partial<Batch>) => {
     const res = await saveBatch(data, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
-    if (res.success) {
-      await loadData();
-    }
+    if (res.success) await loadOverview();
     return res;
   };
 
   const handleDeleteBatch = async (id: string) => {
     await softDeleteBatch(id, { id: user?.id || 'unknown', name: user?.full_name || 'Staff' });
-    await loadData();
+    await loadOverview();
   };
 
+  const formatCompactCurrency = (num: number) =>
+    `${currencySymbol}${Math.round(num).toLocaleString('en-IN')}`;
+
   return (
-    <div className="min-h-screen bg-gray-50/50 pb-16">
-      
-      {/* Offline Demo Banner / Guide Trigger */}
-      {!isSupabaseConfigured() && (
-        <div className="bg-linear-to-r from-amber-500/10 via-amber-500/5 to-teal-500/10 border-b border-amber-200/60 px-4 py-2.5">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-amber-900">
-              <Database className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                <strong>Offline Demo Mode:</strong> Viewing 30 sample medicines & batches. Connect your free Supabase database whenever you are ready!
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSetupGuide(true)}
-              className="text-xs font-bold text-amber-800 hover:text-amber-900 underline underline-offset-2 flex items-center gap-1"
-            >
-              <span>View 3-Step Setup Instructions</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
-        
-        {/* Page Title & Main Action Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">
-              Pharmacy Medicine Inventory
-            </h1>
-            <p className="text-xs sm:text-sm text-gray-500">
-              Real-time batch tracking, First-Expiry-First-Out (FEFO), and automatic safety alerts.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={loadData}
-              title="Refresh inventory"
-              className="p-2 bg-white border border-gray-200 text-gray-600 rounded-xl hover:bg-gray-50 shadow-xs transition"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-teal-600' : ''}`} />
-            </button>
-
-            <Link
-              href="/billing"
-              className="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 flex items-center gap-1.5 transition shadow-xs"
-            >
-              <ShoppingCart className="w-4 h-4 text-teal-600" />
-              <span>POS Billing</span>
-            </Link>
-
-            {canEditInventory ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMedicineForEdit(null);
-                  setIsAddEditModalOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-md shadow-teal-100 flex items-center gap-2 transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Medicine</span>
-              </button>
-            ) : (
-              <div className="text-xs text-sky-800 bg-sky-50 px-3 py-1.5 rounded-xl border border-sky-200 font-medium">
-                👁️ View-Only (Accountant)
+    <div className="space-y-4 sm:space-y-5">
+      {/* Top Grid: 3 KPI Cards + Promo Card (Laptop 12 cols; Mobile Horizontal Snap Carousel) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-9 flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-3 sm:grid sm:grid-cols-3 sm:overflow-visible">
+          {/* Featured Hero Card (Forest Green) */}
+          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-gradient-to-br from-[#193B33] to-[#112621] text-white p-5 shadow-md flex flex-col justify-between relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-xs">
+                <TrendingUp className="w-5 h-5" />
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* 4 Summary Metric Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          
-          {/* Total Medicines */}
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter('ALL');
-              setSelectedCategory('ALL');
-            }}
-            className={`p-4 rounded-2xl border text-left transition ${
-              statusFilter === 'ALL'
-                ? 'bg-white border-teal-500 shadow-md ring-1 ring-teal-500'
-                : 'bg-white border-gray-200 hover:border-gray-300 shadow-xs'
-            }`}
-          >
-            <div className="flex items-center justify-between text-gray-500 mb-1">
-              <span className="text-xs font-bold uppercase tracking-wider">Total Medicines</span>
-              <Package className="w-4 h-4 text-teal-600" />
+              <div className="flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[#D9F378] text-[11px] font-bold">
+                  {analytics.inStockItems} active
+                </span>
+                <MoreVertical className="w-4 h-4 text-white/50" />
+              </div>
             </div>
-            <p className="text-2xl font-black text-gray-900">{metrics.totalMeds}</p>
-            <p className="text-xs text-gray-400 mt-1">{metrics.totalStockPacks} total packs in stock</p>
-          </button>
-
-          {/* Expiring Soon (<90 Days) - Amber */}
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'EXPIRING_SOON' ? 'ALL' : 'EXPIRING_SOON')}
-            className={`p-4 rounded-2xl border text-left transition ${
-              statusFilter === 'EXPIRING_SOON'
-                ? 'bg-amber-50/80 border-amber-500 shadow-md ring-1 ring-amber-500'
-                : 'bg-white border-gray-200 hover:border-amber-300 shadow-xs'
-            }`}
-          >
-            <div className="flex items-center justify-between text-amber-700 mb-1">
-              <span className="text-xs font-bold uppercase tracking-wider">Expiring &lt;90 Days</span>
-              <AlertTriangle className="w-4 h-4 text-amber-500" />
-            </div>
-            <p className="text-2xl font-black text-amber-600">{metrics.expiringSoonCount}</p>
-            <p className="text-xs text-amber-700/80 mt-1">🟡 Amber alert (dispense first)</p>
-          </button>
-
-          {/* Expired - Red */}
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'EXPIRED' ? 'ALL' : 'EXPIRED')}
-            className={`p-4 rounded-2xl border text-left transition ${
-              statusFilter === 'EXPIRED'
-                ? 'bg-red-50/80 border-red-500 shadow-md ring-1 ring-red-500'
-                : 'bg-white border-gray-200 hover:border-red-300 shadow-xs'
-            }`}
-          >
-            <div className="flex items-center justify-between text-red-700 mb-1">
-              <span className="text-xs font-bold uppercase tracking-wider">Expired Stock</span>
-              <AlertCircle className="w-4 h-4 text-red-500" />
-            </div>
-            <p className="text-2xl font-black text-red-600">{metrics.expiredCount}</p>
-            <p className="text-xs text-red-700/80 mt-1">🔴 Red alert (block sale)</p>
-          </button>
-
-          {/* Low Stock Warning */}
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'LOW_STOCK' ? 'ALL' : 'LOW_STOCK')}
-            className={`p-4 rounded-2xl border text-left transition ${
-              statusFilter === 'LOW_STOCK'
-                ? 'bg-orange-50/80 border-orange-500 shadow-md ring-1 ring-orange-500'
-                : 'bg-white border-gray-200 hover:border-orange-300 shadow-xs'
-            }`}
-          >
-            <div className="flex items-center justify-between text-orange-700 mb-1">
-              <span className="text-xs font-bold uppercase tracking-wider">Below Reorder Level</span>
-              <AlertTriangle className="w-4 h-4 text-orange-500" />
-            </div>
-            <p className="text-2xl font-black text-orange-600">{metrics.lowStockCount}</p>
-            <p className="text-xs text-orange-700/80 mt-1">⚠️ Restock required</p>
-          </button>
-
-        </div>
-
-        {/* Search & Filter Bar */}
-        <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-3">
-          
-          <div className="flex flex-col sm:flex-row gap-3">
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by brand name (e.g. Dolo), generic name (Paracetamol), or manufacturer..."
-                className="w-full pl-10 pr-4 py-2 text-sm border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-hidden text-gray-900 bg-white placeholder-gray-400"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-
-            {/* Category Dropdown */}
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-gray-400 shrink-0" />
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="px-3 py-2 text-sm border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-hidden text-gray-900 bg-white"
-              >
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c === 'ALL' ? 'All Dosage Forms' : c}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Quick Filter Status Tabs */}
-          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-gray-100">
-            <span className="text-xs font-semibold text-gray-400">Quick Filters:</span>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
-                statusFilter === 'ALL'
-                  ? 'bg-gray-900 text-white'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              All Items ({medicines.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('EXPIRING_SOON')}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition flex items-center gap-1 ${
-                statusFilter === 'EXPIRING_SOON'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
-              }`}
-            >
-              <span>🟡 Expiring &lt;90d</span>
-              <span>({metrics.expiringSoonCount})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('EXPIRED')}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition flex items-center gap-1 ${
-                statusFilter === 'EXPIRED'
-                  ? 'bg-red-600 text-white'
-                  : 'bg-red-50 text-red-800 hover:bg-red-100 border border-red-200'
-              }`}
-            >
-              <span>🔴 Expired</span>
-              <span>({metrics.expiredCount})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('LOW_STOCK')}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition flex items-center gap-1 ${
-                statusFilter === 'LOW_STOCK'
-                  ? 'bg-orange-600 text-white'
-                  : 'bg-orange-50 text-orange-800 hover:bg-orange-100 border border-orange-200'
-              }`}
-            >
-              <span>⚠️ Low Stock</span>
-              <span>({metrics.lowStockCount})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter(statusFilter === 'RX_ONLY' ? 'ALL' : 'RX_ONLY')}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition flex items-center gap-1 ${
-                statusFilter === 'RX_ONLY'
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-rose-50 text-rose-800 hover:bg-rose-100 border border-rose-200'
-              }`}
-            >
-              <span>💊 Rx Only</span>
-            </button>
-
-            {(statusFilter !== 'ALL' || selectedCategory !== 'ALL' || searchQuery) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter('ALL');
-                  setSelectedCategory('ALL');
-                  setSearchQuery('');
-                }}
-                className="text-xs text-gray-500 hover:text-gray-800 font-semibold underline ml-auto"
-              >
-                Reset All Filters
-              </button>
-            )}
-          </div>
-
-        </div>
-
-        {/* Medicines List / Table */}
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-          
-          <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-              Showing {filteredMedicines.length} of {medicines.length} Medicines
-            </span>
-            <span className="text-xs text-gray-400">
-              Click any medicine to view batches &amp; FEFO details
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="p-12 text-center text-gray-400">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-teal-600" />
-              <p className="text-sm">Loading pharmacy inventory...</p>
-            </div>
-          ) : filteredMedicines.length === 0 ? (
-            <div className="p-12 text-center">
-              <Package className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-              <p className="text-base font-bold text-gray-700">No medicines found</p>
-              <p className="text-xs text-gray-400 mt-1">
-                Try adjusting your search query or clearing your filter criteria.
+            <div className="mt-5">
+              <p className="text-xs text-[#B5C7C1] font-medium">Stock Valuation (MRP)</p>
+              <p className="text-2xl sm:text-3xl font-black tracking-tight mt-0.5 font-mono">
+                {loading ? '...' : formatCompactCurrency(analytics.totalClosingMrpValue)}
+              </p>
+              <p className="text-[11px] text-[#9EB3AC] mt-1">
+                {analytics.totalUnitsInStock.toLocaleString('en-IN')} units on shelf
               </p>
             </div>
-          ) : (
-            <div className="divide-y divide-gray-100">
-              {filteredMedicines.map((med) => {
-                const batches = med.batches || [];
-                const nearestBatch = batches[0]; // Batches are FEFO sorted
+          </div>
 
-                return (
-                  <div
-                    key={med.id}
-                    onClick={() => setSelectedMedicineForDetail(med)}
-                    className="p-4 sm:p-5 hover:bg-teal-50/30 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 group"
-                  >
-                    
-                    {/* Left: Brand name, generic composition, badges */}
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-gray-900 group-hover:text-teal-700 transition">
-                          {med.name}
-                        </h3>
-                        <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-gray-100 text-gray-700">
-                          {med.strength}
-                        </span>
-                        <span className="text-xs text-gray-400">({med.category})</span>
+          {/* KPI Card 2 */}
+          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
+                <Package className="w-5 h-5" />
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                6 sheets
+              </span>
+            </div>
+            <div className="mt-5">
+              <p className="text-xs text-gray-500 font-medium">Total Medicines</p>
+              <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
+                {loading ? '...' : medicines.length}
+              </p>
+              <p className="text-[11px] text-gray-400 mt-1">
+                {analytics.lowStockItems} items below reorder level
+              </p>
+            </div>
+          </div>
 
-                        {med.prescription_required && (
-                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            <ShieldAlert className="w-3 h-3 text-rose-600" />
-                            <span>Rx</span>
-                          </span>
-                        )}
+          {/* KPI Card 3 */}
+          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
+                <ShoppingCart className="w-5 h-5" />
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#D9F378]/40 text-[#132A24] text-[11px] font-bold">
+                Mar – Dec
+              </span>
+            </div>
+            <div className="mt-5">
+              <p className="text-xs text-gray-500 font-medium">Register Sales Value</p>
+              <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
+                {loading ? '...' : formatCompactCurrency(analytics.totalSalesRevenue)}
+              </p>
+              <p className="text-[11px] text-gray-400 mt-1">
+                {analytics.registerUsedTotal.toLocaleString('en-IN')} units dispensed
+              </p>
+            </div>
+          </div>
+        </div>
 
-                        {med.is_low_stock && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-900 border border-orange-200">
-                            <AlertTriangle className="w-3 h-3 text-orange-600" />
-                            <span>Low: {med.total_stock}/{med.reorder_level}</span>
-                          </span>
-                        )}
-                      </div>
+        {/* Right Highlight Card (Pharmly Pharmacist Banner) */}
+        <div className="xl:col-span-3 rounded-2xl bg-gradient-to-br from-[#214A40] to-[#132A24] text-white p-5 shadow-sm flex flex-col justify-between relative overflow-hidden">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-[#D9F378] text-[10px] font-bold uppercase tracking-wider">
+              <Sparkles className="w-3 h-3" />
+              FEFO &amp; POS Ready
+            </span>
+            <h2 className="text-base font-extrabold leading-snug pt-1">
+              Maximize Your Pharmacy&apos;s Efficiency
+            </h2>
+            <p className="text-xs text-[#B5C7C1]">
+              Dispense nearest-expiry batches automatically &amp; track every date-wise movement.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 mt-4">
+            <Link
+              href="/billing"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold transition"
+            >
+              <span>Open POS</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/inventory"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
+            >
+              <span>Products</span>
+            </Link>
+          </div>
+        </div>
+      </div>
 
-                      <p className="text-xs text-gray-600 font-medium">
-                        {med.generic_name} • <span className="text-gray-400">{med.manufacturer}</span>
-                      </p>
+      {/* Middle Row: Capsule Sales Analytics Chart + Top Selling Medicines */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        {/* Monthly Analytics Bar Chart */}
+        <div className="xl:col-span-8 bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-base font-extrabold text-[#132A24]">
+                Sales &amp; Dispensing Analytics
+              </h2>
+              <p className="text-xs text-gray-400">
+                Click any month bar to inspect exact register totals
+              </p>
+            </div>
 
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400 pt-0.5">
-                        <span>Pack: {med.unit_pack_size}</span>
-                        <span>•</span>
-                        <span>HSN: {med.hsn_code}</span>
-                        <span>•</span>
-                        <span>GST: {med.tax_gst_percentage}%</span>
-                      </div>
-                    </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-full bg-[#F5F7F6] p-0.5 border border-gray-200/70 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setChartMetric('sell')}
+                  className={`px-3 py-1 rounded-full font-bold transition ${
+                    chartMetric === 'sell'
+                      ? 'bg-[#132A24] text-white'
+                      : 'text-gray-500 hover:text-[#132A24]'
+                  }`}
+                >
+                  Sales (₹)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartMetric('used')}
+                  className={`px-3 py-1 rounded-full font-bold transition ${
+                    chartMetric === 'used'
+                      ? 'bg-[#132A24] text-white'
+                      : 'text-gray-500 hover:text-[#132A24]'
+                  }`}
+                >
+                  Units Used
+                </button>
+              </div>
 
-                    {/* Middle: Nearest Expiry (FEFO) */}
-                    <div className="sm:text-right shrink-0">
-                      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">
-                        Earliest Batch (FEFO)
-                      </p>
-                      {nearestBatch ? (
-                        <div className="flex sm:justify-end items-center gap-2">
-                          <span className="font-mono text-xs text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">
-                            {nearestBatch.batch_number}
-                          </span>
-                          <ExpiryBadge
-                            expiryDate={nearestBatch.expiry_date}
-                            daysToExpiry={nearestBatch.days_to_expiry}
-                          />
-                        </div>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No active batches</span>
-                      )}
-                    </div>
+              <button
+                type="button"
+                onClick={() => setActiveMonthIdx((i) => Math.max(0, i - 1))}
+                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-100"
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveMonthIdx((i) => Math.min(analytics.byMonth.length - 1, i + 1))
+                }
+                className="w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-100"
+                aria-label="Next month"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
 
-                    {/* Right: Total Stock & MRP */}
-                    <div className="flex items-center justify-between sm:justify-end gap-6 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0">
-                      
-                      <div className="text-left sm:text-right">
-                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                          Stock
-                        </p>
-                        <p className={`text-base font-black font-mono ${med.is_low_stock ? 'text-orange-600' : 'text-gray-900'}`}>
-                          {med.total_stock} <span className="text-xs font-normal text-gray-400">packs</span>
-                        </p>
-                        <span className="text-[10px] text-teal-600 font-medium">
-                          {batches.length} batch{batches.length === 1 ? '' : 'es'}
-                        </span>
-                      </div>
-
-                      <div className="text-right">
-                        <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                          MRP
-                        </p>
-                        <p className="text-base font-black font-mono text-gray-900">
-                          {currencySymbol}{med.mrp.toFixed(2)}
-                        </p>
-                      </div>
-
-                      <ChevronRight className="w-5 h-5 text-gray-300 group-hover:text-teal-600 group-hover:translate-x-1 transition hidden sm:block" />
-
-                    </div>
-
-                  </div>
-                );
-              })}
+          {/* Active Month Callout */}
+          {activeMonth && (
+            <div className="mb-3 inline-flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200/70 text-xs self-start">
+              <span className="font-extrabold text-[#132A24]">{activeMonth.name} 2026:</span>
+              <span className="font-mono font-bold text-emerald-700">
+                {formatCompactCurrency(activeMonth.sell)} sales
+              </span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono font-semibold text-gray-700">
+                {activeMonth.used.toLocaleString('en-IN')} used
+              </span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono font-semibold text-teal-700">
+                +{activeMonth.received.toLocaleString('en-IN')} received
+              </span>
             </div>
           )}
 
+          {/* Capsule Track Bar Chart */}
+          <div className="overflow-x-auto no-scrollbar pt-2">
+            <div className="min-w-[500px] grid grid-cols-10 gap-3 items-end h-52">
+              {analytics.byMonth.map((b, idx) => {
+                const val = chartMetric === 'sell' ? b.sell : b.used;
+                const max = chartMetric === 'sell' ? analytics.maxMonthSell : analytics.maxMonthUsed;
+                const pct = Math.max(12, Math.round((val / max) * 100));
+                const isSelected = idx === activeMonthIdx;
+
+                return (
+                  <button
+                    key={b.key}
+                    type="button"
+                    onClick={() => setActiveMonthIdx(idx)}
+                    className="flex flex-col items-center gap-2 h-full group focus:outline-hidden"
+                  >
+                    <div className="w-8 sm:w-9 flex-1 rounded-full bg-[#F3F5F4] p-0.5 flex items-end overflow-hidden relative">
+                      <div
+                        style={{ height: `${pct}%` }}
+                        className={`w-full rounded-full transition-all duration-300 ${
+                          isSelected
+                            ? 'chart-bar-striped shadow-sm'
+                            : 'bg-[#1D3E37] group-hover:bg-[#132A24]'
+                        }`}
+                      />
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono font-bold ${
+                        isSelected ? 'text-[#132A24]' : 'text-gray-400'
+                      }`}
+                    >
+                      {b.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
-      </main>
+        {/* Top Selling Medicines (Vertical Capsule Comparison + Rank List) */}
+        <div className="xl:col-span-4 bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-base font-extrabold text-[#132A24]">Top Moving Medicines</h2>
+              <p className="text-xs text-gray-400">By Stock Register sales value</p>
+            </div>
+            <Link
+              href="/inventory"
+              className="text-xs font-bold text-[#132A24] bg-[#F5F7F6] hover:bg-[#D9F378] px-3 py-1 rounded-full transition"
+            >
+              All 318
+            </Link>
+          </div>
 
-      {/* Add / Edit Medicine Master Modal */}
+          {analytics.topMedicines.length >= 3 && (
+            <div className="grid grid-cols-3 gap-3 items-end h-44 pt-2 pb-1">
+              {[
+                { item: analytics.topMedicines[0], bg: 'bg-[#E56C38]', text: 'text-white', h: 'h-36' },
+                { item: analytics.topMedicines[1], bg: 'bg-[#132A24]', text: 'text-white', h: 'h-28' },
+                { item: analytics.topMedicines[2], bg: 'bg-[#AEE539]', text: 'text-[#132A24]', h: 'h-24' },
+              ].map((col, idx) => (
+                <button
+                  key={col.item.medicine.id}
+                  type="button"
+                  onClick={() => setSelectedMedicineForDetail(col.item.medicine)}
+                  className="flex flex-col items-center gap-1.5 group text-left"
+                >
+                  <div
+                    className={`w-full max-w-[74px] ${col.h} ${col.bg} ${col.text} rounded-full p-2.5 flex flex-col items-center justify-between shadow-xs group-hover:scale-[1.03] transition`}
+                  >
+                    <span className="text-[10px] font-bold text-center leading-tight line-clamp-2 pt-1">
+                      {col.item.medicine.name}
+                    </span>
+                    <span className="w-7 h-7 rounded-full bg-white text-[#132A24] flex items-center justify-center text-[10px] font-black shadow-xs">
+                      #{idx + 1}
+                    </span>
+                  </div>
+                  <span className="text-xs font-extrabold font-mono text-[#132A24]">
+                    {formatCompactCurrency(col.item.sell)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+            {analytics.topMedicines.slice(3, 5).map((t) => (
+              <button
+                key={t.medicine.id}
+                type="button"
+                onClick={() => setSelectedMedicineForDetail(t.medicine)}
+                className="w-full flex items-center justify-between text-xs hover:bg-[#F5F7F6] px-2 py-1.5 rounded-xl transition"
+              >
+                <span className="font-semibold text-gray-800 truncate pr-2">
+                  {t.medicine.name}
+                </span>
+                <span className="font-mono font-bold text-[#132A24] shrink-0">
+                  {formatCompactCurrency(t.sell)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Row: Latest Stock Movements / Activity Table */}
+      <div className="bg-white rounded-2xl border border-gray-200/70 shadow-2xs overflow-hidden">
+        <div className="px-5 py-4 flex items-center justify-between border-b border-gray-100">
+          <div>
+            <h2 className="text-base font-extrabold text-[#132A24]">
+              Latest Stock Register Activity
+            </h2>
+            <p className="text-xs text-gray-400">
+              Recent date-wise arrivals &amp; dispensing across all 6 sheets
+            </p>
+          </div>
+          <Link
+            href="/audit"
+            className="text-xs font-bold text-[#132A24] hover:underline flex items-center gap-1"
+          >
+            <span>View All</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {loading ? (
+          <div className="p-10 text-center text-gray-400 text-xs">
+            <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#132A24]" />
+            Loading pharmacy activity...
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#EFF2F1] text-gray-600 font-bold uppercase text-[11px] tracking-wider">
+                <tr>
+                  <th className="px-4 py-3">Batch</th>
+                  <th className="px-4 py-3">Medicine Name</th>
+                  <th className="px-4 py-3 hidden sm:table-cell">Date</th>
+                  <th className="px-4 py-3 text-right">Qty Change</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {movements.slice(0, 6).map((mv) => {
+                  const med = medicines.find((m) => m.id === mv.medicine_id);
+                  const isIn = mv.quantity_change > 0;
+                  return (
+                    <tr key={mv.id} className="hover:bg-[#F5F7F6]/70 transition">
+                      <td className="px-4 py-3 font-mono font-semibold text-gray-700 whitespace-nowrap">
+                        {mv.batch_number || 'SR-BATCH'}
+                      </td>
+                      <td className="px-4 py-3 font-bold text-[#132A24]">
+                        {mv.medicine_name || med?.name || 'Medicine'}
+                      </td>
+                      <td className="px-4 py-3 text-gray-500 font-mono hidden sm:table-cell whitespace-nowrap">
+                        {(mv.created_at || '').slice(0, 10)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono font-bold whitespace-nowrap ${
+                          isIn ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {isIn ? `+${mv.quantity_change}` : mv.quantity_change}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            isIn
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {isIn ? 'Stock In' : 'Dispensed'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {med && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedMedicineForDetail(med)}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-[#132A24] hover:bg-gray-100 transition"
+                            title="Inspect Ledger & Batches"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modals */}
       {isAddEditModalOpen && (
         <AddEditMedicineModal
           isOpen={isAddEditModalOpen}
           onClose={() => setIsAddEditModalOpen(false)}
           onSaved={() => {
-            loadData();
+            loadOverview();
             setIsAddEditModalOpen(false);
           }}
           medicine={selectedMedicineForEdit}
@@ -595,14 +606,13 @@ export default function InventoryPage() {
         />
       )}
 
-      {/* Medicine Detail & Batches Modal */}
       {selectedMedicineForDetail && (
         <MedicineDetailModal
           isOpen={Boolean(selectedMedicineForDetail)}
           onClose={() => setSelectedMedicineForDetail(null)}
           medicine={selectedMedicineForDetail}
           suppliers={suppliers}
-          onRefresh={loadData}
+          onRefresh={loadOverview}
           onEditMedicine={(med) => {
             setSelectedMedicineForDetail(null);
             setSelectedMedicineForEdit(med);
@@ -613,69 +623,6 @@ export default function InventoryPage() {
           onDeleteBatch={handleDeleteBatch}
         />
       )}
-
-      {/* Supabase 3-Step Setup Guide Modal */}
-      {showSetupGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="text-lg font-bold text-gray-900">
-                  How to Connect Supabase (In 3 Simple Steps)
-                </h3>
-                <p className="text-xs text-gray-500">
-                  You can explore the offline demo right now, or connect Supabase anytime:
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSetupGuide(false)}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                ✕
-              </button>
-            </div>
-
-            <ol className="space-y-3 text-xs text-gray-700">
-              <li className="flex gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center shrink-0">1</span>
-                <div>
-                  <strong>Create a Free Supabase Project:</strong> Go to{' '}
-                  <a href="https://supabase.com" target="_blank" rel="noreferrer" className="text-teal-600 underline font-semibold">
-                    supabase.com
-                  </a>
-                  , create an account, and click <em>"New Project"</em>.
-                </div>
-              </li>
-              <li className="flex gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center shrink-0">2</span>
-                <div>
-                  <strong>Paste the Database SQL:</strong> In your Supabase Dashboard, click <strong>SQL Editor</strong> on the left, paste the contents of the file{' '}
-                  <code className="bg-gray-100 px-1 py-0.5 rounded font-mono text-[11px]">supabase/schema.sql</code>, and click <strong>Run</strong>.
-                </div>
-              </li>
-              <li className="flex gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center shrink-0">3</span>
-                <div>
-                  <strong>Copy Your API Keys:</strong> In Supabase, go to <strong>Project Settings &gt; API</strong>. Copy the <em>Project URL</em> and <em>anon public key</em> into your local{' '}
-                  <code className="bg-gray-100 px-1 py-0.5 rounded font-mono text-[11px]">.env.local</code> file!
-                </div>
-              </li>
-            </ol>
-
-            <div className="pt-3 border-t border-gray-100 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowSetupGuide(false)}
-                className="px-4 py-2 bg-teal-600 text-white font-bold rounded-xl text-xs hover:bg-teal-700 transition"
-              >
-                Got It! Back to Inventory
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }

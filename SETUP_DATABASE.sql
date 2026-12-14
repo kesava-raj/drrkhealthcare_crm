@@ -124,6 +124,11 @@ CREATE TABLE IF NOT EXISTS public.stock_movements (
   quantity_change INTEGER NOT NULL,
   balance_after INTEGER NOT NULL,
   reason TEXT,
+  free_quantity INTEGER,
+  unit_cost NUMERIC(12, 2),
+  mrp NUMERIC(12, 2),
+  bill_amount NUMERIC(12, 2),
+  sell_amount NUMERIC(12, 2),
   reference_id UUID,
   created_by UUID REFERENCES public.profiles(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
@@ -492,155 +497,9 @@ VALUES
   ('44444444-4444-4444-4444-444444444444', 'Torrent Pharma Wholesalers', 'Anand Verma', '+91 97890 55443', 'orders@torrentwholesale.com', '33AAACT3456D1Z2', '102 Mount Road, Anna Salai, Chennai', 'DL-20B-990011', 30)
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
--- 18.2 MEDICINES SEED (30 REAL PHARMACY MEDICINES)
-INSERT INTO public.medicines (id, name, generic_name, manufacturer, category, strength, unit_pack_size, hsn_code, tax_gst_percentage, mrp, default_supplier_id, reorder_level, prescription_required)
-VALUES
-  ('aaaaaaaa-0001-0000-0000-000000000000', 'Dolo 650', 'Paracetamol', 'Micro Labs Ltd', 'Tablet', '650mg', '15 Tablets/Strip', '30049060', 12.00, 34.00, '11111111-1111-1111-1111-111111111111', 50, false),
-  ('aaaaaaaa-0002-0000-0000-000000000000', 'Zerodol-P', 'Aceclofenac + Paracetamol', 'Ipca Laboratories', 'Tablet', '100mg + 325mg', '10 Tablets/Strip', '30049060', 12.00, 72.50, '11111111-1111-1111-1111-111111111111', 30, true),
-  ('aaaaaaaa-0003-0000-0000-000000000000', 'Meftal-Spas', 'Mefenamic Acid + Dicyclomine', 'Blue Cross Laboratories', 'Tablet', '250mg + 10mg', '10 Tablets/Strip', '30049060', 12.00, 56.00, '22222222-2222-2222-2222-222222222222', 20, true),
-  ('aaaaaaaa-0004-0000-0000-000000000000', 'Brufen 400', 'Ibuprofen', 'Abbott India Ltd', 'Tablet', '400mg', '15 Tablets/Strip', '30049060', 12.00, 24.80, '22222222-2222-2222-2222-222222222222', 25, false),
-  ('aaaaaaaa-0005-0000-0000-000000000000', 'Calpol 250 Pead', 'Paracetamol Suspension', 'GSK Pharmaceuticals', 'Syrup', '250mg/5ml', '60ml Bottle', '30049060', 12.00, 48.00, '33333333-3333-3333-3333-333333333333', 15, false),
-  ('aaaaaaaa-0006-0000-0000-000000000000', 'Augmentin 625 Duo', 'Amoxicillin + Clavulanic Acid', 'GSK Pharmaceuticals', 'Tablet', '500mg + 125mg', '10 Tablets/Strip', '30042010', 12.00, 223.50, '11111111-1111-1111-1111-111111111111', 20, true),
-  ('aaaaaaaa-0007-0000-0000-000000000000', 'Azithral 500', 'Azithromycin', 'Alembic Pharmaceuticals', 'Tablet', '500mg', '5 Tablets/Strip', '30042099', 12.00, 131.00, '11111111-1111-1111-1111-111111111111', 25, true),
-  ('aaaaaaaa-0008-0000-0000-000000000000', 'Taxim-O 200', 'Cefixime', 'Alkem Laboratories', 'Tablet', '200mg', '10 Tablets/Strip', '30042099', 12.00, 184.00, '22222222-2222-2222-2222-222222222222', 15, true),
-  ('aaaaaaaa-0009-0000-0000-000000000000', 'Ciplox 500', 'Ciprofloxacin', 'Cipla Ltd', 'Tablet', '500mg', '10 Tablets/Strip', '30042099', 12.00, 45.20, '22222222-2222-2222-2222-222222222222', 20, true),
-  ('aaaaaaaa-0010-0000-0000-000000000000', 'Doxt-SL', 'Doxycycline + Lactic Acid Bacillus', 'Dr. Reddy''s Laboratories', 'Capsule', '100mg', '10 Capsules/Strip', '30042099', 12.00, 115.00, '33333333-3333-3333-3333-333333333333', 15, true),
-  ('aaaaaaaa-0011-0000-0000-000000000000', 'Pan 40', 'Pantoprazole', 'Alkem Laboratories', 'Tablet', '40mg', '15 Tablets/Strip', '30049099', 12.00, 155.00, '22222222-2222-2222-2222-222222222222', 40, false),
-  ('aaaaaaaa-0012-0000-0000-000000000000', 'Pan-D', 'Pantoprazole + Domperidone', 'Alkem Laboratories', 'Capsule', '40mg + 30mg', '15 Capsules/Strip', '30049099', 12.00, 214.00, '22222222-2222-2222-2222-222222222222', 30, true),
-  ('aaaaaaaa-0013-0000-0000-000000000000', 'Omez 20', 'Omeprazole', 'Dr. Reddy''s Laboratories', 'Capsule', '20mg', '20 Capsules/Strip', '30049099', 12.00, 74.00, '33333333-3333-3333-3333-333333333333', 25, false),
-  ('aaaaaaaa-0014-0000-0000-000000000000', 'Digene Gel Mint', 'Magnesium Hydroxide + Simethicone', 'Abbott India Ltd', 'Syrup', 'Sugar Free', '200ml Bottle', '30049099', 12.00, 142.00, '33333333-3333-3333-3333-333333333333', 20, false),
-  ('aaaaaaaa-0015-0000-0000-000000000000', 'Emeset 4', 'Ondansetron', 'Cipla Ltd', 'Tablet', '4mg', '10 Tablets/Strip', '30049099', 12.00, 48.50, '22222222-2222-2222-2222-222222222222', 15, true),
-  ('aaaaaaaa-0016-0000-0000-000000000000', 'Glycomet 500', 'Metformin Hydrochloride', 'USV Private Ltd', 'Tablet', '500mg', '20 Tablets/Strip', '30049099', 12.00, 46.00, '44444444-4444-4444-4444-444444444444', 40, true),
-  ('aaaaaaaa-0017-0000-0000-000000000000', 'Glycomet-GP 2', 'Metformin + Glimepiride', 'USV Private Ltd', 'Tablet', '500mg + 2mg', '15 Tablets/Strip', '30049099', 12.00, 162.00, '44444444-4444-4444-4444-444444444444', 35, true),
-  ('aaaaaaaa-0018-0000-0000-000000000000', 'Galvus 50', 'Vildagliptin', 'Novartis India', 'Tablet', '50mg', '14 Tablets/Strip', '30049099', 12.00, 298.00, '11111111-1111-1111-1111-111111111111', 15, true),
-  ('aaaaaaaa-0019-0000-0000-000000000000', 'Jardiance 10', 'Empagliflozin', 'Boehringer Ingelheim', 'Tablet', '10mg', '10 Tablets/Strip', '30049099', 12.00, 480.00, '11111111-1111-1111-1111-111111111111', 10, true),
-  ('aaaaaaaa-0020-0000-0000-000000000000', 'Human Mixtard 30/70', 'Insulin Isophane + Soluble', 'Novo Nordisk', 'Injection', '100 IU/ml', '10ml Vial', '30043110', 5.00, 185.00, '33333333-3333-3333-3333-333333333333', 10, true),
-  ('aaaaaaaa-0021-0000-0000-000000000000', 'Telma 40', 'Telmisartan', 'Glenmark Pharmaceuticals', 'Tablet', '40mg', '30 Tablets/Strip', '30049099', 12.00, 240.00, '44444444-4444-4444-4444-444444444444', 30, true),
-  ('aaaaaaaa-0022-0000-0000-000000000000', 'Telma-H', 'Telmisartan + Hydrochlorothiazide', 'Glenmark Pharmaceuticals', 'Tablet', '40mg + 12.5mg', '15 Tablets/Strip', '30049099', 12.00, 215.00, '44444444-4444-4444-4444-444444444444', 20, true),
-  ('aaaaaaaa-0023-0000-0000-000000000000', 'Amlong 5', 'Amlodipine Besylate', 'Micro Labs Ltd', 'Tablet', '5mg', '15 Tablets/Strip', '30049099', 12.00, 42.00, '44444444-4444-4444-4444-444444444444', 25, true),
-  ('aaaaaaaa-0024-0000-0000-000000000000', 'Atorva 10', 'Atorvastatin', 'Zydus Cadila', 'Tablet', '10mg', '15 Tablets/Strip', '30049099', 12.00, 110.00, '11111111-1111-1111-1111-111111111111', 25, true),
-  ('aaaaaaaa-0025-0000-0000-000000000000', 'Ecosprin 75', 'Aspirin (Gastro-resistant)', 'USV Private Ltd', 'Tablet', '75mg', '14 Tablets/Strip', '30049060', 12.00, 9.80, '44444444-4444-4444-4444-444444444444', 50, false),
-  ('aaaaaaaa-0026-0000-0000-000000000000', 'Montair-LC', 'Montelukast + Levocetirizine', 'Cipla Ltd', 'Tablet', '10mg + 5mg', '10 Tablets/Strip', '30049099', 12.00, 195.00, '22222222-2222-2222-2222-222222222222', 30, true),
-  ('aaaaaaaa-0027-0000-0000-000000000000', 'Cetzine 10', 'Cetirizine Hydrochloride', 'Dr. Reddy''s Laboratories', 'Tablet', '10mg', '15 Tablets/Strip', '30049099', 12.00, 32.00, '33333333-3333-3333-3333-333333333333', 30, false),
-  ('aaaaaaaa-0028-0000-0000-000000000000', 'Asthalin Inhaler', 'Salbutamol', 'Cipla Ltd', 'Inhaler', '100mcg/puff', '200 MDI Doses', '30049099', 12.00, 165.00, '22222222-2222-2222-2222-222222222222', 15, true),
-  ('aaaaaaaa-0029-0000-0000-000000000000', 'Shelcal 500', 'Calcium + Vitamin D3', 'Torrent Pharmaceuticals', 'Tablet', '500mg + 250IU', '15 Tablets/Strip', '30049099', 12.00, 138.00, '44444444-4444-4444-4444-444444444444', 30, false),
-  ('aaaaaaaa-0030-0000-0000-000000000000', 'Becosules Z', 'B-Complex Forte + Zinc + Vit C', 'Pfizer Ltd', 'Capsule', 'Standard Dose', '20 Capsules/Strip', '30045090', 12.00, 52.00, '33333333-3333-3333-3333-333333333333', 35, false)
-ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, generic_name = EXCLUDED.generic_name, mrp = EXCLUDED.mrp;
-
--- 18.3 BATCHES SEED (FEFO & WARNING LIGHTS: RED EXPIRED, AMBER EXPIRING SOON, GREEN HEALTHY)
-INSERT INTO public.batches (medicine_id, batch_number, expiry_date, quantity, purchase_price, mrp, supplier_id, storage_location)
-VALUES
-  -- Dolo 650: 1 Amber (expiring soon) + 1 Healthy
-  ('aaaaaaaa-0001-0000-0000-000000000000', 'DL-24A01', CURRENT_DATE + INTERVAL '45 days', 15, 24.50, 34.00, '11111111-1111-1111-1111-111111111111', 'Rack A - Shelf 1'),
-  ('aaaaaaaa-0001-0000-0000-000000000000', 'DL-24B02', CURRENT_DATE + INTERVAL '480 days', 120, 25.00, 34.00, '11111111-1111-1111-1111-111111111111', 'Rack A - Shelf 1'),
-
-  -- Zerodol-P
-  ('aaaaaaaa-0002-0000-0000-000000000000', 'ZD-8819', CURRENT_DATE + INTERVAL '300 days', 45, 52.00, 72.50, '11111111-1111-1111-1111-111111111111', 'Rack A - Shelf 2'),
-
-  -- Meftal-Spas: Expiring in 55 days (Amber alert)
-  ('aaaaaaaa-0003-0000-0000-000000000000', 'MF-5502', CURRENT_DATE + INTERVAL '55 days', 30, 40.00, 56.00, '22222222-2222-2222-2222-222222222222', 'Rack A - Shelf 3'),
-
-  -- Brufen 400: EXPIRED BATCH (Red alert!) + Healthy
-  ('aaaaaaaa-0004-0000-0000-000000000000', 'BF-3321', CURRENT_DATE - INTERVAL '20 days', 12, 17.50, 24.80, '22222222-2222-2222-2222-222222222222', 'Quarantine Box 1'),
-  ('aaaaaaaa-0004-0000-0000-000000000000', 'BF-3390', CURRENT_DATE + INTERVAL '360 days', 80, 18.00, 24.80, '22222222-2222-2222-2222-222222222222', 'Rack A - Shelf 4'),
-
-  -- Calpol 250 Pead: Low stock (8 left, reorder 15)
-  ('aaaaaaaa-0005-0000-0000-000000000000', 'CP-7711', CURRENT_DATE + INTERVAL '240 days', 8, 34.00, 48.00, '33333333-3333-3333-3333-333333333333', 'Rack B - Syrup Bay 1'),
-
-  -- Augmentin 625 Duo: 1 Amber (75 days) + 1 Healthy
-  ('aaaaaaaa-0006-0000-0000-000000000000', 'AG-901', CURRENT_DATE + INTERVAL '75 days', 18, 165.00, 223.50, '11111111-1111-1111-1111-111111111111', 'Rack B - Antibiotics 1'),
-  ('aaaaaaaa-0006-0000-0000-000000000000', 'AG-902', CURRENT_DATE + INTERVAL '540 days', 65, 170.00, 223.50, '11111111-1111-1111-1111-111111111111', 'Rack B - Antibiotics 1'),
-
-  -- Azithral 500
-  ('aaaaaaaa-0007-0000-0000-000000000000', 'AZ-1022', CURRENT_DATE + INTERVAL '400 days', 50, 95.00, 131.00, '11111111-1111-1111-1111-111111111111', 'Rack B - Antibiotics 2'),
-
-  -- Taxim-O 200
-  ('aaaaaaaa-0008-0000-0000-000000000000', 'TX-4040', CURRENT_DATE + INTERVAL '350 days', 40, 132.00, 184.00, '22222222-2222-2222-2222-222222222222', 'Rack B - Antibiotics 2'),
-
-  -- Ciplox 500: 1 Expired (Red alert) + 1 Healthy
-  ('aaaaaaaa-0009-0000-0000-000000000000', 'CX-OLD1', CURRENT_DATE - INTERVAL '45 days', 6, 32.00, 45.20, '22222222-2222-2222-2222-222222222222', 'Quarantine Box 1'),
-  ('aaaaaaaa-0009-0000-0000-000000000000', 'CX-NEW2', CURRENT_DATE + INTERVAL '450 days', 55, 33.50, 45.20, '22222222-2222-2222-2222-222222222222', 'Rack B - Antibiotics 3'),
-
-  -- Doxt-SL: Low stock (5 left, reorder 15)
-  ('aaaaaaaa-0010-0000-0000-000000000000', 'DX-7182', CURRENT_DATE + INTERVAL '280 days', 5, 82.00, 115.00, '33333333-3333-3333-3333-333333333333', 'Rack B - Antibiotics 3'),
-
-  -- Pan 40
-  ('aaaaaaaa-0011-0000-0000-000000000000', 'PN-6211', CURRENT_DATE + INTERVAL '500 days', 140, 110.00, 155.00, '22222222-2222-2222-2222-222222222222', 'Rack C - Gastro 1'),
-
-  -- Pan-D
-  ('aaaaaaaa-0012-0000-0000-000000000000', 'PND-991', CURRENT_DATE + INTERVAL '390 days', 85, 152.00, 214.00, '22222222-2222-2222-2222-222222222222', 'Rack C - Gastro 1'),
-
-  -- Omez 20: Expiring in 80 days (Amber)
-  ('aaaaaaaa-0013-0000-0000-000000000000', 'OM-3104', CURRENT_DATE + INTERVAL '80 days', 35, 52.00, 74.00, '33333333-3333-3333-3333-333333333333', 'Rack C - Gastro 2'),
-
-  -- Digene Gel Mint
-  ('aaaaaaaa-0014-0000-0000-000000000000', 'DG-2024', CURRENT_DATE + INTERVAL '320 days', 30, 102.00, 142.00, '33333333-3333-3333-3333-333333333333', 'Rack C - Syrup Bay 2'),
-
-  -- Emeset 4
-  ('aaaaaaaa-0015-0000-0000-000000000000', 'EM-1100', CURRENT_DATE + INTERVAL '420 days', 40, 34.00, 48.50, '22222222-2222-2222-2222-222222222222', 'Rack C - Gastro 3'),
-
-  -- Glycomet 500
-  ('aaaaaaaa-0016-0000-0000-000000000000', 'GM-501A', CURRENT_DATE + INTERVAL '600 days', 150, 32.50, 46.00, '44444444-4444-4444-4444-444444444444', 'Rack D - Diabetes 1'),
-
-  -- Glycomet-GP 2
-  ('aaaaaaaa-0017-0000-0000-000000000000', 'GP-2099', CURRENT_DATE + INTERVAL '310 days', 60, 118.00, 162.00, '44444444-4444-4444-4444-444444444444', 'Rack D - Diabetes 1'),
-
-  -- Galvus 50: Low stock (6 left, reorder 15)
-  ('aaaaaaaa-0018-0000-0000-000000000000', 'GV-8472', CURRENT_DATE + INTERVAL '260 days', 6, 220.00, 298.00, '11111111-1111-1111-1111-111111111111', 'Rack D - Diabetes 2'),
-
-  -- Jardiance 10
-  ('aaaaaaaa-0019-0000-0000-000000000000', 'JD-4100', CURRENT_DATE + INTERVAL '450 days', 25, 360.00, 480.00, '11111111-1111-1111-1111-111111111111', 'Rack D - Diabetes 2'),
-
-  -- Human Mixtard 30/70: Cold chain fridge (Expiring in 30 days - Amber)
-  ('aaaaaaaa-0020-0000-0000-000000000000', 'MX-7030', CURRENT_DATE + INTERVAL '30 days', 14, 140.00, 185.00, '33333333-3333-3333-3333-333333333333', 'Cold Chain Fridge A'),
-
-  -- Telma 40
-  ('aaaaaaaa-0021-0000-0000-000000000000', 'TL-4011', CURRENT_DATE + INTERVAL '520 days', 90, 172.00, 240.00, '44444444-4444-4444-4444-444444444444', 'Rack E - Cardiac 1'),
-
-  -- Telma-H
-  ('aaaaaaaa-0022-0000-0000-000000000000', 'TLH-102', CURRENT_DATE + INTERVAL '380 days', 45, 155.00, 215.00, '44444444-4444-4444-4444-444444444444', 'Rack E - Cardiac 1'),
-
-  -- Amlong 5: 1 Expired (Red alert) + 1 Healthy
-  ('aaaaaaaa-0023-0000-0000-000000000000', 'AM-EXP1', CURRENT_DATE - INTERVAL '15 days', 20, 29.00, 42.00, '44444444-4444-4444-4444-444444444444', 'Quarantine Box 2'),
-  ('aaaaaaaa-0023-0000-0000-000000000000', 'AM-NEW1', CURRENT_DATE + INTERVAL '360 days', 70, 30.00, 42.00, '44444444-4444-4444-4444-444444444444', 'Rack E - Cardiac 2'),
-
-  -- Atorva 10
-  ('aaaaaaaa-0024-0000-0000-000000000000', 'AT-8119', CURRENT_DATE + INTERVAL '410 days', 65, 78.00, 110.00, '11111111-1111-1111-1111-111111111111', 'Rack E - Cardiac 2'),
-
-  -- Ecosprin 75
-  ('aaaaaaaa-0025-0000-0000-000000000000', 'EC-3012', CURRENT_DATE + INTERVAL '600 days', 200, 6.80, 9.80, '44444444-4444-4444-4444-444444444444', 'Rack E - Cardiac 3'),
-
-  -- Montair-LC
-  ('aaaaaaaa-0026-0000-0000-000000000000', 'ML-5021', CURRENT_DATE + INTERVAL '430 days', 55, 138.00, 195.00, '22222222-2222-2222-2222-222222222222', 'Rack F - Respiratory 1'),
-
-  -- Cetzine 10: Expiring in 65 days (Amber)
-  ('aaaaaaaa-0027-0000-0000-000000000000', 'CZ-9910', CURRENT_DATE + INTERVAL '65 days', 25, 21.00, 32.00, '33333333-3333-3333-3333-333333333333', 'Rack F - Respiratory 1'),
-
-  -- Asthalin Inhaler
-  ('aaaaaaaa-0028-0000-0000-000000000000', 'AS-2210', CURRENT_DATE + INTERVAL '300 days', 35, 118.00, 165.00, '22222222-2222-2222-2222-222222222222', 'Rack F - Respiratory 2'),
-
-  -- Shelcal 500
-  ('aaaaaaaa-0029-0000-0000-000000000000', 'SC-1092', CURRENT_DATE + INTERVAL '450 days', 80, 96.00, 138.00, '44444444-4444-4444-4444-444444444444', 'Rack G - Vitamins 1'),
-
-  -- Becosules Z
-  ('aaaaaaaa-0030-0000-0000-000000000000', 'BZ-4418', CURRENT_DATE + INTERVAL '380 days', 95, 36.50, 52.00, '33333333-3333-3333-3333-333333333333', 'Rack G - Vitamins 2')
-ON CONFLICT (medicine_id, batch_number) DO UPDATE SET 
-  expiry_date = EXCLUDED.expiry_date,
-  quantity = EXCLUDED.quantity,
-  purchase_price = EXCLUDED.purchase_price,
-  mrp = EXCLUDED.mrp;
-
--- 18.4 RECORD OPENING STOCK MOVEMENTS
-INSERT INTO public.stock_movements (medicine_id, batch_id, movement_type, quantity_change, balance_after, reason)
-SELECT 
-  b.medicine_id,
-  b.id,
-  'initial',
-  b.quantity,
-  b.quantity,
-  'Opening inventory batch initialization'
-FROM public.batches b
-ON CONFLICT DO NOTHING;
+-- 18.2 - 18.4 STOCK REGISTER DATA
+-- Legacy Nov 2026 demo seed (30 sample medicines) removed.
+-- Run supabase/seed_stock_register.sql (or npm run import:stock-register) to load all 318 items from reference/STOCK REGISTER (1).xlsx.
 
 -- 18.5 CHART OF ACCOUNTS (GENERAL LEDGER SEED)
 INSERT INTO public.ledger_accounts (account_code, account_name, account_type, description)
@@ -657,3 +516,17 @@ VALUES
   ('5020', 'Pharmacy Store Rent', 'expense', 'Monthly pharmacy retail shop rent'),
   ('5030', 'Cold Chain & Refrigeration Power', 'expense', 'Electricity costs for temperature-sensitive drugs')
 ON CONFLICT (account_code) DO NOTHING;
+
+-- ==============================================================================
+-- 19. REALTIME PUBLICATION (LIVE SYNC FOR STOCK REGISTER & POS)
+-- ==============================================================================
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.medicines, public.batches, public.stock_movements, public.sales;
+    EXCEPTION WHEN duplicate_object THEN
+      NULL;
+    END;
+  END IF;
+END $$;

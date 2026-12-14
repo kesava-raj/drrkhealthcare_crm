@@ -1,0 +1,514 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/auth-context';
+import { fetchMedicines, subscribeToRealtimeUpdates } from '@/lib/data-service';
+import { AppRole, Medicine } from '@/types/database';
+import {
+  LayoutGrid,
+  Package,
+  ShoppingCart,
+  History,
+  BookOpen,
+  Users,
+  Settings,
+  HelpCircle,
+  Search,
+  Bell,
+  Menu,
+  X,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronDown,
+  UserCheck,
+  AlertTriangle,
+  Database,
+  LogOut,
+  Plus,
+  CheckCircle2,
+} from 'lucide-react';
+
+const PAGE_META: Record<string, { title: string; subtitle: string }> = {
+  '/': { title: 'Overview', subtitle: 'Pharmacy summary, sales & stock analytics' },
+  '/inventory': { title: 'Product List', subtitle: "Let's check your pharmacy inventory today" },
+  '/billing': { title: 'Orders & POS Billing', subtitle: 'FEFO counter billing & recent invoices' },
+  '/audit': { title: 'Stock Ledger & Audit', subtitle: 'Date-wise stock movements & audit trail' },
+  '/accounts': { title: 'Accounts & Payments', subtitle: 'Chart of accounts, stock valuation & payments' },
+  '/users': { title: 'Staff & Access Control', subtitle: 'Manage pharmacy team roles & permissions' },
+  '/settings': { title: 'Settings', subtitle: 'Pharmacy details, appearance & system notices' },
+};
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const {
+    user,
+    role,
+    switchTestRole,
+    canManageUsers,
+    canViewAudit,
+    canViewAccounts,
+    isConfigured,
+  } = useAuth();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [alerts, setAlerts] = useState<{ lowStock: Medicine[]; outOfStock: Medicine[] }>({
+    lowStock: [],
+    outOfStock: [],
+  });
+
+  useEffect(() => {
+    let active = true;
+    const refreshAlerts = () => {
+      fetchMedicines()
+        .then((meds) => {
+          if (!active) return;
+          const outOfStock = meds.filter((m) => (m.total_stock || 0) <= 0);
+          const lowStock = meds.filter((m) => (m.total_stock || 0) > 0 && m.is_low_stock);
+          setAlerts({ lowStock, outOfStock });
+        })
+        .catch(() => { });
+    };
+    refreshAlerts();
+    const unsubscribe = subscribeToRealtimeUpdates(refreshAlerts);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [pathname]);
+
+  const meta = PAGE_META[pathname] || {
+    title: 'DRRK Healthcare',
+    subtitle: 'Pharmacy Inventory & CRM',
+  };
+
+  const navItems = useMemo(
+    () => [
+      { label: 'Overview', href: '/', icon: LayoutGrid, show: true },
+      { label: 'Products', href: '/inventory', icon: Package, show: true },
+      { label: 'POS & Orders', href: '/billing', icon: ShoppingCart, show: true },
+      { label: 'Stock Ledger', href: '/audit', icon: History, show: canViewAudit },
+      { label: 'Accounts', href: '/accounts', icon: BookOpen, show: canViewAccounts },
+      { label: 'Staff & Roles', href: '/users', icon: Users, show: canManageUsers },
+    ],
+    [canViewAudit, canViewAccounts, canManageUsers]
+  );
+
+  const secondaryItems = [
+    { label: 'Settings', href: '/settings', icon: Settings },
+  ];
+
+  const handleGlobalSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = globalSearch.trim();
+    if (q) {
+      router.push(`/inventory?q=${encodeURIComponent(q)}`);
+    } else {
+      router.push('/inventory');
+    }
+  };
+
+  const roleBadgeLabel: Record<AppRole, string> = {
+    admin: 'Admin',
+    pharmacist: 'Pharmacist',
+    accountant: 'Accountant',
+  };
+
+  const initials = (user?.full_name || 'DR')
+    .split(' ')
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  const totalAlerts = alerts.outOfStock.length + alerts.lowStock.length;
+
+  const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
+    <div className="flex flex-col h-full text-white select-none">
+      {/* Brand Row */}
+      <div className="flex items-center justify-between px-4 pt-5 pb-4">
+        <Link
+          href="/"
+          onClick={() => isMobile && setMobileOpen(false)}
+          className="flex items-center gap-2.5 min-w-0"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[#D9F378] flex items-center justify-center text-[#132A24] font-black shadow-xs shrink-0">
+            <Plus className="w-5 h-5 stroke-[3]" />
+          </div>
+          {(!collapsed || isMobile) && (
+            <div className="min-w-0">
+              <span className="text-lg font-extrabold tracking-tight text-white block leading-none">
+                DRRK Care
+              </span>
+              <span className="text-[10px] text-[#9EB3AC] font-medium block mt-0.5 truncate">
+                Pharmacy CRM
+              </span>
+            </div>
+          )}
+        </Link>
+
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10"
+            aria-label="Close navigation"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {/* Primary Nav */}
+      <nav className="flex-1 px-3 space-y-1 overflow-y-auto no-scrollbar">
+        {navItems
+          .filter((item) => item.show)
+          .map((item) => {
+            const isActive = pathname === item.href;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => isMobile && setMobileOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${isActive
+                    ? 'bg-[#D9F378] text-[#132A24] shadow-sm'
+                    : 'text-[#B5C7C1] hover:text-white hover:bg-white/8'
+                  }`}
+                title={collapsed && !isMobile ? item.label : undefined}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#132A24]' : 'text-[#9EB3AC]'
+                    }`}
+                />
+                {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
+              </Link>
+            );
+          })}
+
+        <div className="pt-4 mt-4 border-t border-white/10 space-y-1">
+          {secondaryItems.map((item) => {
+            const isActive = pathname === item.href;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => isMobile && setMobileOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${isActive
+                    ? 'bg-[#D9F378] text-[#132A24] shadow-sm'
+                    : 'text-[#B5C7C1] hover:text-white hover:bg-white/8'
+                  }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#132A24]' : 'text-[#9EB3AC]'
+                    }`}
+                />
+                {(!collapsed || isMobile) && <span>{item.label}</span>}
+              </Link>
+            );
+          })}
+
+          <Link
+            href="/audit"
+            onClick={() => isMobile && setMobileOpen(false)}
+            className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#B5C7C1] hover:text-white hover:bg-white/8 transition"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0 text-[#9EB3AC]" />
+            {(!collapsed || isMobile) && <span>Register Guide</span>}
+          </Link>
+        </div>
+      </nav>
+
+      {/* Bottom Stock Register / Sync Card (Pharmly Upgrade Card equivalent) */}
+      {(!collapsed || isMobile) && (
+        <div className="p-3">
+          <div className="rounded-2xl bg-[#1D3E37] border border-white/10 p-3.5 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
+                <Database className="w-4 h-4 text-[#D9F378]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white leading-tight">Stock Register</p>
+                <p className="text-[10px] text-[#9EB3AC]">
+                  {isConfigured ? 'Supabase Configured' : 'Local Mode Active'}
+                </p>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#B5C7C1] leading-snug">
+              318 items &amp; 23,217 units synced from Excel register.
+            </p>
+            <Link
+              href="/settings"
+              onClick={() => isMobile && setMobileOpen(false)}
+              className="block w-full text-center py-2 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-bold transition"
+            >
+              System Settings
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Role Footer */}
+      <div className="px-4 py-3 border-t border-white/10 flex items-center justify-between text-xs text-[#9EB3AC]">
+        {(!collapsed || isMobile) ? (
+          <button
+            type="button"
+            onClick={() =>
+              switchTestRole(
+                role === 'admin' ? 'pharmacist' : role === 'pharmacist' ? 'accountant' : 'admin'
+              )
+            }
+            className="flex items-center gap-2 hover:text-white transition w-full"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Switch Role ({roleBadgeLabel[role]})</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              switchTestRole(
+                role === 'admin' ? 'pharmacist' : role === 'pharmacist' ? 'accountant' : 'admin'
+              )
+            }
+            title="Switch Role"
+            className="mx-auto p-1 hover:text-white"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F5F7F6] text-[#132A24] flex">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden lg:block shrink-0 p-3 transition-all duration-200 ${collapsed ? 'w-[92px]' : 'w-[252px]'
+          }`}
+      >
+        <div className="sticky top-3 h-[calc(100vh-1.5rem)] rounded-3xl bg-[#132A24] shadow-xl overflow-hidden">
+          <SidebarContent />
+        </div>
+      </aside>
+
+      {/* Mobile Drawer Overlay */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[82vw] h-full bg-[#132A24] shadow-2xl z-10">
+            <SidebarContent isMobile />
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar (Desktop & Mobile) */}
+        <header className="sticky top-0 z-30 px-3 sm:px-6 pt-3 pb-2 bg-[#F5F7F6]/90 backdrop-blur-md">
+          <div className="bg-white rounded-2xl border border-gray-200/70 px-4 py-3 shadow-2xs flex items-center justify-between gap-3">
+            {/* Mobile Hamburger + Desktop Title */}
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="lg:hidden p-2 -ml-1 rounded-xl text-[#132A24] hover:bg-gray-100"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              <div className="hidden sm:block min-w-0">
+                <h1 className="text-lg font-extrabold text-[#132A24] tracking-tight leading-tight truncate">
+                  {meta.title}
+                </h1>
+                <p className="text-xs text-gray-400 font-medium truncate">{meta.subtitle}</p>
+              </div>
+              <div className="sm:hidden min-w-0">
+                <span className="text-sm font-extrabold text-[#132A24] truncate block">
+                  DRRK Care
+                </span>
+              </div>
+            </div>
+
+            {/* Global Search (Desktop/Tablet) */}
+            <form
+              onSubmit={handleGlobalSearch}
+              className="hidden md:flex items-center flex-1 max-w-md relative"
+            >
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 pointer-events-none" />
+              <input
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Search medicine, batch, or register..."
+                className="w-full pl-10 pr-4 py-2 rounded-full bg-[#F5F7F6] border border-gray-200/70 text-xs text-[#132A24] placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-[#D9F378] focus:bg-white transition"
+              />
+            </form>
+
+            {/* Right Controls: Notification Bell + Profile/Role Pill */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              {/* Alerts Bell */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen((o) => !o);
+                    setRoleMenuOpen(false);
+                  }}
+                  className="relative w-9 h-9 rounded-full bg-[#F5F7F6] hover:bg-gray-200/70 flex items-center justify-center text-[#132A24] transition"
+                  aria-label="Stock alerts"
+                >
+                  <Bell className="w-4 h-4" />
+                  {totalAlerts > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-gray-200 p-3 z-50">
+                    <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+                      <span className="text-xs font-extrabold text-[#132A24]">
+                        Pharmacy Alerts ({totalAlerts})
+                      </span>
+                      <Link
+                        href="/inventory"
+                        onClick={() => setNotifOpen(false)}
+                        className="text-[11px] font-bold text-emerald-700 hover:underline"
+                      >
+                        View Inventory
+                      </Link>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto divide-y divide-gray-100 mt-1">
+                      {alerts.outOfStock.slice(0, 4).map((m) => (
+                        <div key={m.id} className="py-2 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold shrink-0">
+                            Out of Stock
+                          </span>
+                        </div>
+                      ))}
+                      {alerts.lowStock.slice(0, 4).map((m) => (
+                        <div key={m.id} className="py-2 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+                            Low: {m.total_stock}
+                          </span>
+                        </div>
+                      ))}
+                      {totalAlerts === 0 && (
+                        <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center gap-1">
+                          <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                          <span>All stock levels healthy</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Profile & Role Switcher */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoleMenuOpen((o) => !o);
+                    setNotifOpen(false);
+                  }}
+                  className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-[#F5F7F6] hover:bg-gray-200/70 border border-gray-200/60 transition"
+                >
+                  <div className="w-7 h-7 rounded-full bg-[#132A24] text-[#D9F378] flex items-center justify-center text-[11px] font-extrabold shrink-0">
+                    {initials}
+                  </div>
+                  <div className="hidden sm:block text-left leading-tight">
+                    <p className="text-xs font-bold text-[#132A24] truncate max-w-[120px]">
+                      {user?.full_name || 'Staff'}
+                    </p>
+                    <p className="text-[10px] text-gray-400 capitalize">{role}</p>
+                  </div>
+                  <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                </button>
+
+                {roleMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-200 py-2 z-50">
+                    <div className="px-3.5 py-2 border-b border-gray-100">
+                      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                        Switch Active Role
+                      </p>
+                    </div>
+                    {(
+                      [
+                        { r: 'admin', name: 'Dr. R. Rajesh (Admin)', desc: 'Full access: inventory, billing, users, audit' },
+                        { r: 'pharmacist', name: 'S. Priya (Pharmacist)', desc: 'Inventory, batches & POS billing' },
+                        { r: 'accountant', name: 'M. Venkatesh (Accountant)', desc: 'Audit logs, stock ledger & accounts' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.r}
+                        type="button"
+                        onClick={() => {
+                          switchTestRole(opt.r);
+                          setRoleMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-gray-50 ${role === opt.r ? 'bg-[#D9F378]/25 font-bold text-[#132A24]' : 'text-gray-700'
+                          }`}
+                      >
+                        <div>
+                          <p className="font-semibold">{opt.name}</p>
+                          <p className="text-[10px] text-gray-400">{opt.desc}</p>
+                        </div>
+                        {role === opt.r && <UserCheck className="w-4 h-4 text-[#132A24]" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Page Title */}
+          <div className="sm:hidden px-1 pt-2.5 flex items-center justify-between">
+            <div>
+              <h1 className="text-lg font-extrabold text-[#132A24] tracking-tight">{meta.title}</h1>
+              <p className="text-[11px] text-gray-500">{meta.subtitle}</p>
+            </div>
+            {alerts.outOfStock.length > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                <AlertTriangle className="w-3 h-3" />
+                {alerts.outOfStock.length} out
+              </span>
+            )}
+          </div>
+        </header>
+
+        {/* Page Body */}
+        <main className="flex-1 px-3 sm:px-6 pb-8 pt-2">{children}</main>
+      </div>
+    </div>
+  );
+}

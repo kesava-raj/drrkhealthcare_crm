@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Medicine, Batch, Supplier, StockMovement } from '@/types/database';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Medicine, Batch, Supplier, StockMovement, RegisterLedgerEntry, RegisterMedicineTotal } from '@/types/database';
 import { useAuth } from '@/lib/auth-context';
-import { fetchStockMovements, recordStockMovement } from '@/lib/data-service';
+import { fetchStockMovements, recordStockMovement, fetchMedicineRegisterEntries, fetchMedicineRegisterTotal } from '@/lib/data-service';
 import ExpiryBadge from './ExpiryBadge';
 import AddEditBatchModal from './AddEditBatchModal';
+import MedicineAnalyticsPanel from './MedicineAnalyticsPanel';
 import { 
   X, 
   Plus, 
@@ -55,7 +56,7 @@ export default function MedicineDetailModal({
   const currencySymbol = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₹';
 
   // Navigation tabs inside modal
-  const [activeTab, setActiveTab] = useState<'batches' | 'ledger'>('batches');
+  const [activeTab, setActiveTab] = useState<'batches' | 'ledger'>('ledger');
 
   // Batches state
   const [batchModalOpen, setBatchModalOpen] = useState(false);
@@ -64,36 +65,60 @@ export default function MedicineDetailModal({
 
   // Stock In / Out Movements state
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [registerEntries, setRegisterEntries] = useState<RegisterLedgerEntry[]>([]);
+  const [registerTotal, setRegisterTotal] = useState<RegisterMedicineTotal | null>(null);
   const [summary, setSummary] = useState({ total_in: 0, total_out: 0, net_balance: 0 });
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [ledgerView, setLedgerView] = useState<'register' | 'transactions'>('register');
+  const [ledgerFromDate, setLedgerFromDate] = useState('');
+  const [ledgerToDate, setLedgerToDate] = useState('');
 
   // Quick Adjustment modal state
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const [adjustBatchId, setAdjustBatchId] = useState('');
   const [adjustType, setAdjustType] = useState<'purchase' | 'sale' | 'adjustment' | 'return' | 'expired_disposal'>('purchase');
   const [adjustQty, setAdjustQty] = useState('');
+  const [adjustFreeQty, setAdjustFreeQty] = useState('');
+  const [adjustUnitCost, setAdjustUnitCost] = useState('');
+  const [adjustMrp, setAdjustMrp] = useState('');
+  const [adjustDate, setAdjustDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [adjustReason, setAdjustReason] = useState('');
   const [isSubmittingAdjust, setIsSubmittingAdjust] = useState(false);
 
   useEffect(() => {
     if (isOpen && medicine) {
+      setAdjustUnitCost(String(medicine.batches?.[0]?.purchase_price || ''));
+      setAdjustMrp(String(medicine.mrp || ''));
       loadMovementLedger();
     }
-  }, [isOpen, medicine?.id]);
+  }, [isOpen, medicine?.id, ledgerFromDate, ledgerToDate]);
 
   const loadMovementLedger = async () => {
     if (!medicine) return;
     setLoadingMovements(true);
     try {
-      const res = await fetchStockMovements(medicine.id);
+      const res = await fetchStockMovements(medicine.id, {
+        startDate: ledgerFromDate || undefined,
+        endDate: ledgerToDate || undefined,
+      });
       setMovements(res.movements);
       setSummary(res.summary);
+      setRegisterEntries(fetchMedicineRegisterEntries(medicine.id));
+      setRegisterTotal(fetchMedicineRegisterTotal(medicine.id));
     } catch (e) {
       console.error('Error fetching stock movements:', e);
     } finally {
       setLoadingMovements(false);
     }
   };
+
+  const filteredRegisterEntries = useMemo(() => {
+    return registerEntries.filter((entry) => {
+      if (ledgerFromDate && entry.end_date < ledgerFromDate) return false;
+      if (ledgerToDate && entry.start_date > ledgerToDate) return false;
+      return true;
+    });
+  }, [registerEntries, ledgerFromDate, ledgerToDate]);
 
   if (!isOpen || !medicine) return null;
 
@@ -130,16 +155,20 @@ export default function MedicineDetailModal({
     e.preventDefault();
     if (!canEditInventory || !medicine) return;
 
-    const parsedQty = parseInt(adjustQty, 10);
-    if (isNaN(parsedQty) || parsedQty === 0) {
+    const parsedQty = parseInt(adjustQty, 10) || 0;
+    const parsedFree = adjustType === 'purchase' ? parseInt(adjustFreeQty, 10) || 0 : 0;
+    if (parsedQty === 0 && parsedFree === 0) {
       alert('Please enter a valid non-zero quantity.');
       return;
     }
 
+    const parsedCost = parseFloat(adjustUnitCost) || medicine.batches?.[0]?.purchase_price || 0;
+    const parsedMrp = parseFloat(adjustMrp) || medicine.mrp || 0;
+
     // Determine sign: stock OUT types are negative
-    let signedQty = parsedQty;
-    if (['sale', 'expired_disposal'].includes(adjustType) && signedQty > 0) {
-      signedQty = -signedQty;
+    let signedQty = parsedQty + parsedFree;
+    if (['sale', 'expired_disposal'].includes(adjustType) && parsedQty > 0) {
+      signedQty = -parsedQty;
     }
 
     setIsSubmittingAdjust(true);
@@ -148,7 +177,13 @@ export default function MedicineDetailModal({
       batch_id: adjustBatchId || null,
       movement_type: adjustType,
       quantity_change: signedQty,
-      reason: adjustReason.trim() || `Manual ${adjustType} adjustment`,
+      movement_date: adjustDate || undefined,
+      free_quantity: parsedFree > 0 ? parsedFree : undefined,
+      unit_cost: parsedCost > 0 ? parsedCost : undefined,
+      mrp: parsedMrp > 0 ? parsedMrp : undefined,
+      bill_amount: adjustType === 'purchase' ? Number((parsedQty * parsedCost).toFixed(2)) : undefined,
+      sell_amount: adjustType === 'sale' ? Number((Math.abs(parsedQty) * parsedMrp).toFixed(2)) : undefined,
+      reason: adjustReason.trim() || `Daily ${adjustType} update (${adjustDate})`,
       created_by: user?.id,
       user_name: user?.full_name || 'Staff',
     });
@@ -157,6 +192,7 @@ export default function MedicineDetailModal({
     if (res.success) {
       setIsAdjustModalOpen(false);
       setAdjustQty('');
+      setAdjustFreeQty('');
       setAdjustReason('');
       onRefresh();
       loadMovementLedger();
@@ -199,6 +235,19 @@ export default function MedicineDetailModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {canEditInventory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('ledger');
+                    setIsAdjustModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Daily Stock Update</span>
+                </button>
+              )}
               {canEditInventory && (
                 <button
                   type="button"
@@ -460,21 +509,97 @@ export default function MedicineDetailModal({
             {/* TAB 2: STOCK IN / OUT LEDGER */}
             {activeTab === 'ledger' && (
               <div className="space-y-4">
-                <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl flex items-center justify-between text-xs text-teal-900">
+                <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-teal-900">
                   <span>
-                    <strong>Stock Movement Ledger:</strong> Shows all stock arrivals, dispensing, and physical adjustments for <strong>{medicine.name}</strong>.
+                    <strong>Stock Movement Ledger:</strong> Date-wise stock register and In/Out audit for <strong>{medicine.name}</strong>.
                   </span>
                   <span className="font-mono font-bold text-teal-800">
                     Net Balance: {summary.net_balance} packs
                   </span>
                 </div>
 
+                {/* Date-Wise Filter & View Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-200">
+                  <div className="inline-flex rounded-lg bg-white p-0.5 border border-gray-200">
+                    <button
+                      type="button"
+                      onClick={() => setLedgerView('register')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                        ledgerView === 'register'
+                          ? 'bg-teal-600 text-white shadow-xs'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      Infographics &amp; Growth
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLedgerView('transactions')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                        ledgerView === 'transactions'
+                          ? 'bg-teal-600 text-white shadow-xs'
+                          : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      In / Out Transactions ({movements.length})
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <label className="text-gray-500 font-semibold flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                      <span>From:</span>
+                      <input
+                        type="date"
+                        value={ledgerFromDate}
+                        onChange={(e) => setLedgerFromDate(e.target.value)}
+                        className="px-2 py-1 border border-gray-300 rounded-lg bg-white text-gray-800 font-mono text-xs"
+                      />
+                    </label>
+                    <label className="text-gray-500 font-semibold flex items-center gap-1">
+                      <span>To:</span>
+                      <input
+                        type="date"
+                        value={ledgerToDate}
+                        onChange={(e) => setLedgerToDate(e.target.value)}
+                        className="px-2 py-1 border border-gray-300 rounded-lg bg-white text-gray-800 font-mono text-xs"
+                      />
+                    </label>
+                    {(ledgerFromDate || ledgerToDate) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerFromDate('');
+                          setLedgerToDate('');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-600 hover:text-gray-900 font-semibold"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {loadingMovements ? (
                   <div className="p-8 text-center text-xs text-gray-400">Loading stock movement ledger...</div>
+                ) : ledgerView === 'register' ? (
+                  filteredRegisterEntries.length === 0 ? (
+                    <div className="p-8 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                      <History className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                      <p className="text-xs font-semibold text-gray-600">No register rows match the selected dates</p>
+                    </div>
+                  ) : (
+                    <MedicineAnalyticsPanel
+                      medicine={medicine}
+                      entries={filteredRegisterEntries}
+                      total={registerTotal}
+                      currencySymbol={currencySymbol}
+                    />
+                  )
                 ) : movements.length === 0 ? (
                   <div className="p-8 text-center bg-gray-50 rounded-xl border border-dashed border-gray-200">
                     <History className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-                    <p className="text-xs font-semibold text-gray-600">No stock movements recorded yet</p>
+                    <p className="text-xs font-semibold text-gray-600">No stock movements match this date range</p>
                     <p className="text-[11px] text-gray-400 mt-0.5">
                       Movements are logged automatically when stock arrives or is dispensed.
                     </p>
@@ -482,7 +607,7 @@ export default function MedicineDetailModal({
                 ) : (
                   <div className="border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100 bg-white">
                     <div className="grid grid-cols-12 bg-gray-50 px-4 py-2.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                      <span className="col-span-3">Date / Time</span>
+                      <span className="col-span-3">Date</span>
                       <span className="col-span-3">Movement Type</span>
                       <span className="col-span-2">Batch</span>
                       <span className="col-span-2 text-right">In / Out Qty</span>
@@ -491,14 +616,15 @@ export default function MedicineDetailModal({
 
                     {movements.map((m) => {
                       const isPositive = m.quantity_change > 0;
+                      const dt = new Date(m.created_at);
                       return (
                         <div key={m.id} className="grid grid-cols-12 px-4 py-3 items-center text-xs hover:bg-gray-50/60 transition">
                           <div className="col-span-3 space-y-0.5">
-                            <span className="font-medium text-gray-900 block">
-                              {new Date(m.created_at).toLocaleDateString()}
+                            <span className="font-semibold text-gray-900 block font-mono">
+                              {dt.toISOString().slice(0, 10)}
                             </span>
                             <span className="text-[10px] text-gray-400 block">
-                              {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                             </span>
                           </div>
 
@@ -629,19 +755,80 @@ export default function MedicineDetailModal({
                 </select>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Quantity (Packs) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={adjustQty}
-                  onChange={(e) => setAdjustQty(e.target.value)}
-                  placeholder="Number of packs"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    {adjustType === 'purchase' ? 'Received Qty' : adjustType === 'sale' ? 'Used / Sold Qty' : 'Quantity'}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={adjustQty}
+                    onChange={(e) => setAdjustQty(e.target.value)}
+                    placeholder="Units"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Entry Date <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={adjustDate}
+                    onChange={(e) => setAdjustDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {adjustType === 'purchase' && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Free Qty
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={adjustFreeQty}
+                      onChange={(e) => setAdjustFreeQty(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Rate / Amount ({currencySymbol})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={adjustUnitCost}
+                    onChange={(e) => setAdjustUnitCost(e.target.value)}
+                    placeholder="Cost"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    MRP / Sell ({currencySymbol})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={adjustMrp}
+                    onChange={(e) => setAdjustMrp(e.target.value)}
+                    placeholder="MRP"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
+                  />
+                </div>
               </div>
 
               <div>

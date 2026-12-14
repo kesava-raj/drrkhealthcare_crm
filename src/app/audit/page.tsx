@@ -302,7 +302,7 @@ export default function AuditLogPage() {
             }`}
           >
             <Table2 className="w-4 h-4" />
-            <span>Excel Stock Register</span>
+            <span>Stock Register</span>
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] ${
                 activeTab === 'register' ? 'bg-[#D9F378] text-[#132A24]' : 'bg-gray-100 text-gray-700'

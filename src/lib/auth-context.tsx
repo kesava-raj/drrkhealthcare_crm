@@ -107,15 +107,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   function loadLocalTestUser() {
     const savedProfileId =
       typeof window !== 'undefined' ? localStorage.getItem(CURRENT_PROFILE_STORAGE_KEY) : null;
-    const savedRole = (
-      typeof window !== 'undefined' ? localStorage.getItem(CURRENT_ROLE_STORAGE_KEY) : null
-    ) as AppRole | null;
-    const initialRole: AppRole =
-      savedRole && ['admin', 'pharmacist', 'accountant'].includes(savedRole) ? savedRole : 'admin';
+    if (!savedProfileId) {
+      setUser(null);
+      setIsLoading(false);
+      return;
+    }
     const profile =
-      (savedProfileId && INITIAL_TEST_PROFILES.find((p) => p.id === savedProfileId)) ||
-      INITIAL_TEST_PROFILES.find((p) => p.role === initialRole) ||
-      INITIAL_TEST_PROFILES[0];
+      INITIAL_TEST_PROFILES.find((p) => p.id === savedProfileId) || INITIAL_TEST_PROFILES[0];
     setUser(profile);
     setRole(profile.role);
     setIsLoading(false);
@@ -144,14 +142,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (email: string, password?: string): Promise<{ success: boolean; error?: string }> => {
+    if (!email.trim() || !password) {
+      return { success: false, error: 'Please enter both email and password.' };
+    }
+
     setIsLoading(true);
     const configured = isSupabaseConfigured();
 
-    if (configured && password) {
+    if (configured) {
       const supabase = createClient();
       if (supabase) {
         const { data, error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
 
@@ -170,6 +172,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (profile) {
             setUser(profile);
             setRole(profile.role);
+          } else {
+            const fallbackRole = (data.user.user_metadata?.role as AppRole) || 'pharmacist';
+            setUser({
+              id: data.user.id,
+              email: data.user.email || email.trim(),
+              full_name: data.user.user_metadata?.full_name || email.trim(),
+              role: fallbackRole,
+              is_active: true,
+              created_at: data.user.created_at,
+              updated_at: data.user.created_at,
+            });
+            setRole(fallbackRole);
           }
           setIsLoading(false);
           return { success: true };
@@ -177,16 +191,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Match in test users
-    const matchedProfile = INITIAL_TEST_PROFILES.find((p) => p.email.toLowerCase() === email.toLowerCase());
+    // Offline fallback only when Supabase is not configured
+    const matchedProfile = INITIAL_TEST_PROFILES.find(
+      (p) => p.email.toLowerCase() === email.trim().toLowerCase()
+    );
     if (matchedProfile) {
-      switchTestRole(matchedProfile.role);
+      switchTestProfile(matchedProfile.id);
       setIsLoading(false);
       return { success: true };
     }
 
     setIsLoading(false);
-    return { success: false, error: 'User not found. Please check your credentials or pick one of the 3 test roles.' };
+    return { success: false, error: 'Invalid credentials.' };
   };
 
   const logout = async () => {
@@ -197,7 +213,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await supabase.auth.signOut();
       }
     }
-    switchTestRole('pharmacist');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(CURRENT_ROLE_STORAGE_KEY);
+      localStorage.removeItem(CURRENT_PROFILE_STORAGE_KEY);
+    }
+    setUser(null);
+    setRole('pharmacist');
   };
 
   // Role permissions

@@ -253,7 +253,7 @@ export default function OverviewPage() {
               <Package className="w-5 h-5" />
             </div>
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-              6 sheets
+              Live Stock
             </span>
           </div>
           <div className="mt-5">
@@ -503,7 +503,7 @@ export default function OverviewPage() {
               Latest Stock Register Activity
             </h2>
             <p className="text-xs text-gray-400">
-              Recent date-wise arrivals &amp; dispensing across all 6 sheets
+              Recent date-wise arrivals &amp; dispensing across inventory
             </p>
           </div>
           <Link

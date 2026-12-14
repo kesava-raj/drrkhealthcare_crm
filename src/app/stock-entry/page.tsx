@@ -620,7 +620,7 @@ export default function StockEntryPage() {
             <span className="w-6 h-6 rounded-full bg-[#F5F7F6] text-[#132A24] flex items-center justify-center text-[11px] font-black border border-gray-200">
               2
             </span>
-            <span>Stock &amp; Pricing (Excel Columns)</span>
+            <span>Stock &amp; Pricing</span>
           </div>
           <div className="flex items-center gap-2 text-gray-500">
             <span className="w-6 h-6 rounded-full bg-[#F5F7F6] text-[#132A24] flex items-center justify-center text-[11px] font-black border border-gray-200">
@@ -983,7 +983,7 @@ export default function StockEntryPage() {
           </div>
 
           <span className="text-[11px] text-gray-400">
-            Excel Columns: MONTH • RECEIVED • AMOUNT • MRP • FREE • USED • BILL • SELL • BALANCE • AMOUNT
+            Columns: MONTH • RECEIVED • AMOUNT • MRP • FREE • USED • BILL • SELL • BALANCE • AMOUNT
           </span>
         </div>
 

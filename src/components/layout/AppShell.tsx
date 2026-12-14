@@ -35,7 +35,7 @@ import {
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/': { title: 'Overview', subtitle: 'Pharmacy summary, sales & stock analytics' },
   '/inventory': { title: 'Product List', subtitle: "Let's check your pharmacy inventory today" },
-  '/stock-entry': { title: 'Stock Entry (Excel Sheet)', subtitle: 'Add new medicines or daily purchase / usage entries using Excel register columns' },
+  '/stock-entry': { title: 'Stock Entry', subtitle: 'Restock existing medicines or add new medicines to live inventory' },
   '/billing': { title: 'Orders & POS Billing', subtitle: 'FEFO counter billing & recent invoices' },
   '/audit': { title: 'Stock Ledger & Audit', subtitle: 'Date-wise stock movements & audit trail' },
   '/accounts': { title: 'Accounts & Payments', subtitle: 'Chart of accounts, stock valuation & payments' },
@@ -49,8 +49,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
     role,
-    switchTestRole,
+    isLoading,
     switchTestProfile,
+    logout,
     canManageUsers,
     canViewAudit,
     canViewAccounts,
@@ -69,6 +70,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
+    if (!isLoading && !user && pathname !== '/login') {
+      router.replace('/login');
+    }
+  }, [isLoading, user, pathname, router]);
+
+  useEffect(() => {
+    if (pathname === '/login' || !user) return;
     let active = true;
     const refreshAlerts = () => {
       fetchMedicines()
@@ -86,7 +94,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [pathname]);
+  }, [pathname, user]);
 
   const meta = PAGE_META[pathname] || {
     title: 'DRRK Healthcare',
@@ -265,7 +273,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             <p className="text-[11px] text-[#B5C7C1] leading-snug">
-              318 items &amp; 23,217 units synced from Excel register.
+              Live pharmacy inventory &amp; stock ledger maintained in real time.
             </p>
             <Link
               href="/settings"
@@ -278,30 +286,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Role Footer */}
+      {/* Sign Out Footer */}
       <div className="px-4 py-3 border-t border-white/10 flex items-center justify-between text-xs text-[#9EB3AC]">
         {(!collapsed || isMobile) ? (
           <button
             type="button"
-            onClick={() =>
-              switchTestRole(
-                role === 'admin' ? 'pharmacist' : role === 'pharmacist' ? 'accountant' : 'admin'
-              )
-            }
+            onClick={async () => {
+              await logout();
+              if (isMobile) setMobileOpen(false);
+              router.push('/login');
+            }}
             className="flex items-center gap-2 hover:text-white transition w-full"
           >
             <LogOut className="w-4 h-4" />
-            <span>Switch Role ({roleBadgeLabel[role]})</span>
+            <span>Sign Out</span>
           </button>
         ) : (
           <button
             type="button"
-            onClick={() =>
-              switchTestRole(
-                role === 'admin' ? 'pharmacist' : role === 'pharmacist' ? 'accountant' : 'admin'
-              )
-            }
-            title="Switch Role"
+            onClick={async () => {
+              await logout();
+              router.push('/login');
+            }}
+            title="Sign Out"
             className="mx-auto p-1 hover:text-white"
           >
             <LogOut className="w-4 h-4" />
@@ -310,6 +317,36 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
+
+  if (pathname === '/login') {
+    return <>{children}</>;
+  }
+
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen bg-[#F5F7F6] flex flex-col items-center justify-center p-4">
+        <div className="bg-white rounded-3xl border border-gray-200/80 p-8 shadow-sm text-center max-w-sm w-full space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-[#132A24] text-[#D9F378] flex items-center justify-center mx-auto font-black">
+            <Plus className="w-6 h-6 stroke-[3]" />
+          </div>
+          <p className="text-sm font-extrabold text-[#132A24]">
+            {isLoading ? 'Checking session...' : 'Sign in required'}
+          </p>
+          <p className="text-xs text-gray-400">
+            Redirecting to DRRK Care login...
+          </p>
+          {!isLoading && (
+            <Link
+              href="/login"
+              className="inline-block px-5 py-2.5 rounded-xl bg-[#D9F378] text-[#132A24] text-xs font-extrabold"
+            >
+              Go to Login Page →
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F5F7F6] text-[#132A24] flex">
@@ -437,6 +474,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         </div>
                       )}
                     </div>
+                    <div className="border-t border-gray-100 mt-1 pt-1 px-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setRoleMenuOpen(false);
+                          await logout();
+                          router.push('/login');
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -498,6 +549,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         </button>
                       );
                     })}
+                    <div className="border-t border-gray-100 mt-1 pt-1 px-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setRoleMenuOpen(false);
+                          await logout();
+                          router.push('/login');
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -541,7 +606,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <div>
                   <h2 className="text-base font-black">DRRK Stock Register &amp; CRM Guide</h2>
                   <p className="text-[11px] text-[#9EB3AC]">
-                    Live workflow synced with STOCK REGISTER (1).xlsx &amp; Supabase
+                    Live pharmacy workflow synced with Supabase
                   </p>
                 </div>
               </div>
@@ -580,7 +645,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <p className="font-black text-[#132A24] text-sm">3. Register Analytics &amp; Export</p>
                   <p className="text-gray-600 leading-relaxed">
                     Open <strong>Stock Ledger</strong> (Admin / Accountant) to filter by Category or Medicine Drop Box,
-                    inspect Bought vs Sold growth/downfall graphs, and export live <code>.xlsx</code> sheets.
+                    inspect Bought vs Sold growth/downfall graphs, and export live <code>.xlsx</code> reports.
                   </p>
                 </div>
 
@@ -595,7 +660,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </div>
 
               <div className="p-3.5 rounded-2xl bg-[#132A24]/5 border border-[#132A24]/15">
-                <p className="font-extrabold text-[#132A24] mb-1">Excel 10-Column Register Formula</p>
+                <p className="font-extrabold text-[#132A24] mb-1">10-Column Register Formula</p>
                 <p className="font-mono text-[11px] text-gray-600">
                   BALANCE = Previous Balance + RECEIVED + FREE − USED &nbsp;|&nbsp; BILL = RECEIVED × AMOUNT &nbsp;|&nbsp;
                   SELL = USED × MRP

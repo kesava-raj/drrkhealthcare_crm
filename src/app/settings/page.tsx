@@ -202,16 +202,16 @@ export default function SettingsPage() {
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-[#132A24]" />
             <h3 className="text-sm font-extrabold text-[#132A24]">
-              Stock Register Imported (318 Items • 23,217 Units)
+              Live Stock Register &amp; Database Connected
             </h3>
           </div>
           <p className="text-xs text-gray-400">
-            Source: reference/STOCK REGISTER (1).xlsx • 3,149 date-wise register rows
+            Date-wise stock register, FEFO batches, and counter POS billing synced live
           </p>
           <p className="text-xs text-gray-600 leading-relaxed">
             {isConfigured
-              ? 'Supabase environment variables are set in .env.local. If your Supabase project URL changes, update .env.local and run "npm run import:stock-register" or execute supabase/seed_stock_register.sql.'
-              : 'Currently running in offline local mode with your full Stock Register dataset.'}
+              ? 'Supabase database and real-time sync are configured for your pharmacy inventory, sales, and ledger.'
+              : 'Currently running in offline local storage mode.'}
           </p>
           <div className="pt-1 flex flex-wrap gap-2">
             <Link

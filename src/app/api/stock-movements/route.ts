@@ -11,20 +11,37 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Supabase admin client not initialized' }, { status: 500 });
     }
 
-    const buildSelectQuery = (includeExtendedCols: boolean) => {
+    const fetchAllMovements = async (includeExtendedCols: boolean) => {
       const cols = includeExtendedCols
         ? `id, medicine_id, batch_id, movement_type, quantity_change, balance_after, reason, reference_id, created_by, created_at, free_quantity, unit_cost, mrp, bill_amount, sell_amount, medicines ( name ), batches ( batch_number ), profiles ( full_name )`
         : `id, medicine_id, batch_id, movement_type, quantity_change, balance_after, reason, reference_id, created_by, created_at, medicines ( name ), batches ( batch_number ), profiles ( full_name )`;
-      let q = supabase
-        .from('stock_movements')
-        .select(cols)
-        .order('created_at', { ascending: false });
-      return medicineId ? q.eq('medicine_id', medicineId) : q.limit(2000);
+
+      if (medicineId) {
+        return supabase
+          .from('stock_movements')
+          .select(cols)
+          .eq('medicine_id', medicineId)
+          .order('created_at', { ascending: false });
+      }
+
+      const allRows: any[] = [];
+      const pageSize = 1000;
+      for (let from = 0; from < 5000; from += pageSize) {
+        const res = await supabase
+          .from('stock_movements')
+          .select(cols)
+          .order('created_at', { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (res.error) return res;
+        if (res.data) allRows.push(...res.data);
+        if (!res.data || res.data.length < pageSize) break;
+      }
+      return { data: allRows, error: null };
     };
 
-    let { data, error } = await buildSelectQuery(true);
+    let { data, error } = await fetchAllMovements(true);
     if (error && (error.message.includes('schema cache') || error.message.includes('does not exist'))) {
-      const retry = await buildSelectQuery(false);
+      const retry = await fetchAllMovements(false);
       data = retry.data;
       error = retry.error;
     }

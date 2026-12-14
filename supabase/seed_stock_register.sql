@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- DRRK HEALTHCARE PHARMACY - STOCK REGISTER (1).xlsx FULL IMPORT SEED
--- Generated on: 2026-12-14T10:52:12.118Z
+-- Generated on: 2026-12-14T11:51:33.878Z
 -- Total Items: 318
 -- ==============================================================================
 
@@ -10,9 +10,10 @@ ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS unit_cost NUMERIC(12
 ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS mrp NUMERIC(12, 2);
 ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS bill_amount NUMERIC(12, 2);
 ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS sell_amount NUMERIC(12, 2);
-DELETE FROM public.stock_movements WHERE medicine_id::text LIKE 'aaaaaaaa-%';
-DELETE FROM public.batches WHERE medicine_id::text LIKE 'aaaaaaaa-%';
-DELETE FROM public.medicines WHERE id::text LIKE 'aaaaaaaa-%';
+DELETE FROM public.stock_movements WHERE medicine_id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND id::text NOT LIKE 'dddddddd-%');
+DELETE FROM public.batches WHERE medicine_id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND medicine_id::text NOT LIKE 'bbbbbbbb-%');
+DELETE FROM public.medicines WHERE id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND id::text NOT LIKE 'bbbbbbbb-%');
+DELETE FROM public.sales WHERE created_at < '2026-12-01T00:00:00Z';
 
 -- 1. MEDICINES
 INSERT INTO public.medicines (id, name, generic_name, manufacturer, category, strength, unit_pack_size, hsn_code, tax_gst_percentage, mrp, default_supplier_id, reorder_level, prescription_required, is_active)

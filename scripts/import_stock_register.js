@@ -37,9 +37,10 @@ function buildSqlSeed(items) {
   lines.push('ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS mrp NUMERIC(12, 2);');
   lines.push('ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS bill_amount NUMERIC(12, 2);');
   lines.push('ALTER TABLE public.stock_movements ADD COLUMN IF NOT EXISTS sell_amount NUMERIC(12, 2);');
-  lines.push("DELETE FROM public.stock_movements WHERE medicine_id::text LIKE 'aaaaaaaa-%';");
-  lines.push("DELETE FROM public.batches WHERE medicine_id::text LIKE 'aaaaaaaa-%';");
-  lines.push("DELETE FROM public.medicines WHERE id::text LIKE 'aaaaaaaa-%';");
+  lines.push("DELETE FROM public.stock_movements WHERE medicine_id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND id::text NOT LIKE 'dddddddd-%');");
+  lines.push("DELETE FROM public.batches WHERE medicine_id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND medicine_id::text NOT LIKE 'bbbbbbbb-%');");
+  lines.push("DELETE FROM public.medicines WHERE id::text LIKE 'aaaaaaaa-%' OR (created_at < '2026-12-01T00:00:00Z' AND id::text NOT LIKE 'bbbbbbbb-%');");
+  lines.push("DELETE FROM public.sales WHERE created_at < '2026-12-01T00:00:00Z';");
   lines.push('');
   lines.push('-- 1. MEDICINES');
   lines.push('INSERT INTO public.medicines (id, name, generic_name, manufacturer, category, strength, unit_pack_size, hsn_code, tax_gst_percentage, mrp, default_supplier_id, reorder_level, prescription_required, is_active)');
@@ -208,35 +209,24 @@ async function run() {
   const supabase = createClient(supabaseUrl, serviceKey);
 
   try {
-    // Remove or deactivate any legacy Nov 2026 demo seed rows (aaaaaaaa-* UUID range) if present
-    await supabase
-      .from('stock_movements')
-      .delete()
-      .gte('medicine_id', 'aaaaaaaa-0000-0000-0000-000000000000')
-      .lte('medicine_id', 'aaaaaaaa-ffff-ffff-ffff-ffffffffffff');
-    const { error: delBatchErr } = await supabase
-      .from('batches')
-      .delete()
-      .gte('medicine_id', 'aaaaaaaa-0000-0000-0000-000000000000')
-      .lte('medicine_id', 'aaaaaaaa-ffff-ffff-ffff-ffffffffffff');
-    if (delBatchErr) {
-      await supabase
-        .from('batches')
-        .update({ is_active: false })
-        .gte('medicine_id', 'aaaaaaaa-0000-0000-0000-000000000000')
-        .lte('medicine_id', 'aaaaaaaa-ffff-ffff-ffff-ffffffffffff');
-    }
-    const { error: delMedErr } = await supabase
+    // Remove or deactivate any legacy Nov 2026 demo seed rows (aaaaaaaa-* and pre-Dec 2026 test rows)
+    const { data: legacyMeds } = await supabase
       .from('medicines')
-      .delete()
-      .gte('id', 'aaaaaaaa-0000-0000-0000-000000000000')
-      .lte('id', 'aaaaaaaa-ffff-ffff-ffff-ffffffffffff');
-    if (delMedErr) {
-      await supabase
-        .from('medicines')
-        .update({ is_active: false })
-        .gte('id', 'aaaaaaaa-0000-0000-0000-000000000000')
-        .lte('id', 'aaaaaaaa-ffff-ffff-ffff-ffffffffffff');
+      .select('id')
+      .lt('created_at', '2026-12-01T00:00:00Z');
+    const legacyIds = (legacyMeds || [])
+      .map((m) => m.id)
+      .filter((id) => !id.startsWith('bbbbbbbb-'));
+    if (legacyIds.length > 0) {
+      await supabase.from('stock_movements').delete().in('medicine_id', legacyIds);
+      const { error: delBatchErr } = await supabase.from('batches').delete().in('medicine_id', legacyIds);
+      if (delBatchErr) {
+        await supabase.from('batches').update({ is_active: false, quantity: 0 }).in('medicine_id', legacyIds);
+      }
+      const { error: delMedErr } = await supabase.from('medicines').delete().in('id', legacyIds);
+      if (delMedErr) {
+        await supabase.from('medicines').update({ is_active: false }).in('id', legacyIds);
+      }
     }
 
     const medRows = items.map((it) => it.medicine);

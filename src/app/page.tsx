@@ -34,8 +34,7 @@ import {
   MoreVertical,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  ExternalLink,
+  Wallet,
   RefreshCw,
 } from 'lucide-react';
 
@@ -115,6 +114,9 @@ export default function OverviewPage() {
 
     let registerSellTotal = 0;
     let registerUsedTotal = 0;
+    let registerBillTotal = 0;
+    let registerReceivedTotal = 0;
+    let registerFreeTotal = 0;
     const byMonth = MONTHS.map((mo) => ({
       ...mo,
       sell: 0,
@@ -127,6 +129,9 @@ export default function OverviewPage() {
     for (const r of registerEntries) {
       registerSellTotal += r.sell_amount || 0;
       registerUsedTotal += r.used || 0;
+      registerBillTotal += r.bill_amount || 0;
+      registerReceivedTotal += r.received || 0;
+      registerFreeTotal += r.free || 0;
 
       const moKey = (r.start_date || '').slice(0, 7);
       const bucket = byMonth.find((b) => b.key === moKey);
@@ -169,6 +174,9 @@ export default function OverviewPage() {
       lowStockItems,
       totalSalesRevenue,
       registerUsedTotal,
+      registerBillTotal,
+      registerReceivedTotal,
+      registerFreeTotal,
       byMonth,
       maxMonthSell,
       maxMonthUsed,
@@ -212,104 +220,92 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Grid: 3 KPI Cards + Promo Card (Laptop 12 cols; Mobile Horizontal Snap Carousel) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-9 flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-3 sm:grid sm:grid-cols-3 sm:overflow-visible">
-          {/* Featured Hero Card (Forest Green) */}
-          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-gradient-to-br from-[#193B33] to-[#112621] text-white p-5 shadow-md flex flex-col justify-between relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-xs">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[#D9F378] text-[11px] font-bold">
-                  {analytics.inStockItems} active
-                </span>
-                <MoreVertical className="w-4 h-4 text-white/50" />
-              </div>
+      {/* Top Row: 4 Real-Data KPI Cards (4 Cols on Desktop; Horizontal Snap Carousel on Mobile) */}
+      <div className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4 sm:overflow-visible">
+        {/* KPI Card 1: Featured Forest Green */}
+        <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-gradient-to-br from-[#193B33] to-[#112621] text-white p-5 shadow-md flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <div className="w-10 h-10 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-xs">
+              <TrendingUp className="w-5 h-5" />
             </div>
-            <div className="mt-5">
-              <p className="text-xs text-[#B5C7C1] font-medium">Stock Valuation (MRP)</p>
-              <p className="text-2xl sm:text-3xl font-black tracking-tight mt-0.5 font-mono">
-                {loading ? '...' : formatCompactCurrency(analytics.totalClosingMrpValue)}
-              </p>
-              <p className="text-[11px] text-[#9EB3AC] mt-1">
-                {analytics.totalUnitsInStock.toLocaleString('en-IN')} units on shelf
-              </p>
+            <div className="flex items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[#D9F378] text-[11px] font-bold">
+                {analytics.inStockItems} active
+              </span>
+              <MoreVertical className="w-4 h-4 text-white/50" />
             </div>
           </div>
-
-          {/* KPI Card 2 */}
-          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
-                <Package className="w-5 h-5" />
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                6 sheets
-              </span>
-            </div>
-            <div className="mt-5">
-              <p className="text-xs text-gray-500 font-medium">Total Medicines</p>
-              <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
-                {loading ? '...' : medicines.length}
-              </p>
-              <p className="text-[11px] text-gray-400 mt-1">
-                {analytics.lowStockItems} items below reorder level
-              </p>
-            </div>
-          </div>
-
-          {/* KPI Card 3 */}
-          <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
-                <ShoppingCart className="w-5 h-5" />
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-[#D9F378]/40 text-[#132A24] text-[11px] font-bold">
-                Mar – Dec
-              </span>
-            </div>
-            <div className="mt-5">
-              <p className="text-xs text-gray-500 font-medium">Register Sales Value</p>
-              <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
-                {loading ? '...' : formatCompactCurrency(analytics.totalSalesRevenue)}
-              </p>
-              <p className="text-[11px] text-gray-400 mt-1">
-                {analytics.registerUsedTotal.toLocaleString('en-IN')} units dispensed
-              </p>
-            </div>
+          <div className="mt-5">
+            <p className="text-xs text-[#B5C7C1] font-medium">Stock Valuation (MRP)</p>
+            <p className="text-2xl sm:text-3xl font-black tracking-tight mt-0.5 font-mono">
+              {loading ? '...' : formatCompactCurrency(analytics.totalClosingMrpValue)}
+            </p>
+            <p className="text-[11px] text-[#9EB3AC] mt-1">
+              {analytics.totalUnitsInStock.toLocaleString('en-IN')} units on shelf
+            </p>
           </div>
         </div>
 
-        {/* Right Highlight Card (Pharmly Pharmacist Banner) */}
-        <div className="xl:col-span-3 rounded-2xl bg-gradient-to-br from-[#214A40] to-[#132A24] text-white p-5 shadow-sm flex flex-col justify-between relative overflow-hidden">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-[#D9F378] text-[10px] font-bold uppercase tracking-wider">
-              <Sparkles className="w-3 h-3" />
-              FEFO &amp; POS Ready
+        {/* KPI Card 2 */}
+        <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
+              <Package className="w-5 h-5" />
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+              6 sheets
             </span>
-            <h2 className="text-base font-extrabold leading-snug pt-1">
-              Maximize Your Pharmacy&apos;s Efficiency
-            </h2>
-            <p className="text-xs text-[#B5C7C1]">
-              Dispense nearest-expiry batches automatically &amp; track every date-wise movement.
+          </div>
+          <div className="mt-5">
+            <p className="text-xs text-gray-500 font-medium">Total Medicines</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
+              {loading ? '...' : medicines.length}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-1">
+              {analytics.lowStockItems} items below reorder level
             </p>
           </div>
-          <div className="flex items-center gap-2 mt-4">
-            <Link
-              href="/billing"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold transition"
-            >
-              <span>Open POS</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </Link>
-            <Link
-              href="/inventory"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
-            >
-              <span>Products</span>
-            </Link>
+        </div>
+
+        {/* KPI Card 3 */}
+        <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-[#D9F378]/40 text-[#132A24] text-[11px] font-bold">
+              Mar – Dec
+            </span>
+          </div>
+          <div className="mt-5">
+            <p className="text-xs text-gray-500 font-medium">Register Sales Value</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
+              {loading ? '...' : formatCompactCurrency(analytics.totalSalesRevenue)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-1">
+              {analytics.registerUsedTotal.toLocaleString('en-IN')} units dispensed
+            </p>
+          </div>
+        </div>
+
+        {/* KPI Card 4: Real Dealer Purchase Bills */}
+        <div className="min-w-[78%] sm:min-w-0 snap-start rounded-2xl bg-white border border-gray-200/70 p-5 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <div className="w-10 h-10 rounded-xl bg-[#F5F7F6] text-[#132A24] flex items-center justify-center">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-bold">
+              Dealer Cost
+            </span>
+          </div>
+          <div className="mt-5">
+            <p className="text-xs text-gray-500 font-medium">Purchase Bills Paid</p>
+            <p className="text-2xl sm:text-3xl font-black text-[#132A24] tracking-tight mt-0.5 font-mono">
+              {loading ? '...' : formatCompactCurrency(analytics.registerBillTotal)}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-1">
+              {analytics.registerReceivedTotal.toLocaleString('en-IN')} rec + {analytics.registerFreeTotal.toLocaleString('en-IN')} free units
+            </p>
           </div>
         </div>
       </div>

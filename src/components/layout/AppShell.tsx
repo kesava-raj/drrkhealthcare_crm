@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { fetchMedicines, subscribeToRealtimeUpdates } from '@/lib/data-service';
+import { INITIAL_TEST_PROFILES } from '@/lib/mockData';
 import { AppRole, Medicine } from '@/types/database';
 import {
   LayoutGrid,
@@ -49,6 +50,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     user,
     role,
     switchTestRole,
+    switchTestProfile,
     canManageUsers,
     canViewAudit,
     canViewAccounts,
@@ -458,36 +460,40 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {roleMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-200 py-2 z-50">
+                  <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-gray-200 py-2 z-50">
                     <div className="px-3.5 py-2 border-b border-gray-100">
                       <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                        Switch Active Role
+                        Switch Active Staff / Role
                       </p>
                     </div>
-                    {(
-                      [
-                        { r: 'admin', name: 'Dr. R. Rajesh (Admin)', desc: 'Full access: inventory, billing, users, audit' },
-                        { r: 'pharmacist', name: 'S. Priya (Pharmacist)', desc: 'Inventory, batches & POS billing' },
-                        { r: 'accountant', name: 'M. Venkatesh (Accountant)', desc: 'Audit logs, stock ledger & accounts' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.r}
-                        type="button"
-                        onClick={() => {
-                          switchTestRole(opt.r);
-                          setRoleMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-gray-50 ${role === opt.r ? 'bg-[#D9F378]/25 font-bold text-[#132A24]' : 'text-gray-700'
+                    {INITIAL_TEST_PROFILES.map((prof) => {
+                      const isSelected = user?.id === prof.id;
+                      const desc =
+                        prof.role === 'admin'
+                          ? 'Doctor / Admin • Full access'
+                          : prof.role === 'pharmacist'
+                            ? 'Pharmacist • Inventory, Stock Entry & POS'
+                            : 'Accountant • Ledger, Audit & Accounts';
+                      return (
+                        <button
+                          key={prof.id}
+                          type="button"
+                          onClick={() => {
+                            switchTestProfile(prof.id);
+                            setRoleMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-xs flex items-center justify-between hover:bg-gray-50 ${
+                            isSelected ? 'bg-[#D9F378]/25 font-bold text-[#132A24]' : 'text-gray-700'
                           }`}
-                      >
-                        <div>
-                          <p className="font-semibold">{opt.name}</p>
-                          <p className="text-[10px] text-gray-400">{opt.desc}</p>
-                        </div>
-                        {role === opt.r && <UserCheck className="w-4 h-4 text-[#132A24]" />}
-                      </button>
-                    ))}
+                        >
+                          <div>
+                            <p className="font-semibold">{prof.full_name}</p>
+                            <p className="text-[10px] text-gray-400">{desc}</p>
+                          </div>
+                          {isSelected && <UserCheck className="w-4 h-4 text-[#132A24] shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

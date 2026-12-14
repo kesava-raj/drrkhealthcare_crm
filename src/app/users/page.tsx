@@ -126,7 +126,7 @@ export default function UsersManagementPage() {
             onClick={() => switchTestRole('admin')}
             className="px-5 py-2.5 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 shadow-md shadow-purple-200 transition"
           >
-            Switch to Dr. Rajesh (Admin) to Test
+            Switch to Dr. Ramkumar (Admin) to Test
           </button>
         </div>
       </div>

@@ -11,7 +11,7 @@ const STORAGE_KEY_USERS = 'drrk_pharmacy_users';
 const STORAGE_KEY_MOVEMENTS = 'drrk_pharmacy_stock_movements';
 const STORAGE_KEY_SALES = 'drrk_pharmacy_sales';
 const STORAGE_KEY_DATASET_VERSION = 'drrk_dataset_version';
-const CURRENT_DATASET_VERSION = 'stock_register_2026_v3';
+const CURRENT_DATASET_VERSION = 'stock_register_2026_v4';
 
 function ensureCleanDatasetCache() {
   if (typeof window === 'undefined') return;
@@ -23,6 +23,7 @@ function ensureCleanDatasetCache() {
         STORAGE_KEY_AUDIT,
         STORAGE_KEY_MOVEMENTS,
         STORAGE_KEY_SALES,
+        STORAGE_KEY_USERS,
       ].forEach((k) => localStorage.removeItem(k));
       localStorage.setItem(STORAGE_KEY_DATASET_VERSION, CURRENT_DATASET_VERSION);
     }
@@ -610,6 +611,21 @@ export async function fetchSuppliers(): Promise<Supplier[]> {
 
 export async function fetchUsers(): Promise<Profile[]> {
   const configured = isSupabaseConfigured();
+
+  if (configured && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/create-user');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.users) && json.users.length > 0) {
+          return json.users;
+        }
+      }
+    } catch (e) {
+      console.warn('API /api/admin/create-user GET failed:', e);
+    }
+  }
+
   const supabase = configured ? createClient() : null;
 
   if (supabase) {
@@ -619,7 +635,7 @@ export async function fetchUsers(): Promise<Profile[]> {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && data) return data;
+      if (!error && data && data.length > 0) return data;
     } catch (e) {
       console.error('Fetch users error:', e);
     }
@@ -634,6 +650,23 @@ export async function updateUserRole(
   currentUser?: { id: string; name: string }
 ): Promise<{ success: boolean; error?: string }> {
   const configured = isSupabaseConfigured();
+
+  if (configured && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/admin/create-user', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, role }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) return { success: true };
+      }
+    } catch (e) {
+      console.warn('API /api/admin/create-user PATCH failed:', e);
+    }
+  }
+
   const supabase = configured ? createClient() : null;
 
   if (supabase) {

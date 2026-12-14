@@ -18,12 +18,14 @@ interface AuthContextType {
   canViewAccounts: boolean;
   login: (email: string, password?: string) => Promise<{ success: boolean; error?: string }>;
   switchTestRole: (role: AppRole) => void;
+  switchTestProfile: (profileId: string) => void;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const CURRENT_ROLE_STORAGE_KEY = 'drrk_current_test_role';
+const CURRENT_PROFILE_STORAGE_KEY = 'drrk_current_test_profile';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
@@ -103,21 +105,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   function loadLocalTestUser() {
-    const savedRole = (typeof window !== 'undefined' ? localStorage.getItem(CURRENT_ROLE_STORAGE_KEY) : null) as AppRole | null;
-    const initialRole: AppRole = savedRole && ['admin', 'pharmacist', 'accountant'].includes(savedRole) ? savedRole : 'admin';
-    const profile = INITIAL_TEST_PROFILES.find((p) => p.role === initialRole) || INITIAL_TEST_PROFILES[0];
+    const savedProfileId =
+      typeof window !== 'undefined' ? localStorage.getItem(CURRENT_PROFILE_STORAGE_KEY) : null;
+    const savedRole = (
+      typeof window !== 'undefined' ? localStorage.getItem(CURRENT_ROLE_STORAGE_KEY) : null
+    ) as AppRole | null;
+    const initialRole: AppRole =
+      savedRole && ['admin', 'pharmacist', 'accountant'].includes(savedRole) ? savedRole : 'admin';
+    const profile =
+      (savedProfileId && INITIAL_TEST_PROFILES.find((p) => p.id === savedProfileId)) ||
+      INITIAL_TEST_PROFILES.find((p) => p.role === initialRole) ||
+      INITIAL_TEST_PROFILES[0];
     setUser(profile);
-    setRole(initialRole);
+    setRole(profile.role);
     setIsLoading(false);
   }
 
   const switchTestRole = (newRole: AppRole) => {
+    const profile =
+      INITIAL_TEST_PROFILES.find((p) => p.role === newRole) || INITIAL_TEST_PROFILES[0];
     if (typeof window !== 'undefined') {
-      localStorage.setItem(CURRENT_ROLE_STORAGE_KEY, newRole);
+      localStorage.setItem(CURRENT_ROLE_STORAGE_KEY, profile.role);
+      localStorage.setItem(CURRENT_PROFILE_STORAGE_KEY, profile.id);
     }
-    const profile = INITIAL_TEST_PROFILES.find((p) => p.role === newRole) || INITIAL_TEST_PROFILES[0];
     setUser(profile);
-    setRole(newRole);
+    setRole(profile.role);
+  };
+
+  const switchTestProfile = (profileId: string) => {
+    const profile =
+      INITIAL_TEST_PROFILES.find((p) => p.id === profileId) || INITIAL_TEST_PROFILES[0];
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(CURRENT_ROLE_STORAGE_KEY, profile.role);
+      localStorage.setItem(CURRENT_PROFILE_STORAGE_KEY, profile.id);
+    }
+    setUser(profile);
+    setRole(profile.role);
   };
 
   const login = async (email: string, password?: string): Promise<{ success: boolean; error?: string }> => {
@@ -198,6 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canViewAccounts,
         login,
         switchTestRole,
+        switchTestProfile,
         logout,
       }}
     >

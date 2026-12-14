@@ -70,7 +70,9 @@ export function savePharmacySettings(next: PharmacySettings) {
     // ignore storage errors
   }
   applyThemeToDocument(next.theme);
-  window.dispatchEvent(new CustomEvent('drrk-settings-updated', { detail: next }));
+  queueMicrotask(() => {
+    window.dispatchEvent(new CustomEvent('drrk-settings-updated', { detail: next }));
+  });
 }
 
 export function getCurrencySymbolFromSettings(settings: PharmacySettings): string {
@@ -102,11 +104,9 @@ export function usePharmacySettings() {
     key: K,
     value: PharmacySettings[K]
   ) => {
-    setSettings((prev) => {
-      const next = { ...prev, [key]: value };
-      savePharmacySettings(next);
-      return next;
-    });
+    const next = { ...loadPharmacySettings(), [key]: value };
+    setSettings(next);
+    savePharmacySettings(next);
   };
 
   return {

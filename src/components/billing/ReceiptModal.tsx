@@ -2,6 +2,7 @@
 
 import React, { useRef } from 'react';
 import { Sale } from '@/types/database';
+import { usePharmacySettings } from '@/lib/settings-service';
 import { Printer, CheckCircle2, X, Share2, ArrowRight } from 'lucide-react';
 
 interface ReceiptModalProps {
@@ -13,6 +14,7 @@ interface ReceiptModalProps {
 
 export default function ReceiptModal({ isOpen, onClose, sale, onNewSale }: ReceiptModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const { settings } = usePharmacySettings();
 
   if (!isOpen || !sale) return null;
 
@@ -54,15 +56,15 @@ export default function ReceiptModal({ isOpen, onClose, sale, onNewSale }: Recei
             {/* Pharmacy Branding Header */}
             <div className="text-center border-b border-gray-300 pb-4 mb-4">
               <h2 className="text-lg font-black text-gray-900 tracking-tight uppercase">
-                DRRK Healthcare Pharmacy
+                {settings.pharmacyName || 'DRRK Healthcare Pharmacy'}
               </h2>
               <p className="text-xs text-gray-600 mt-0.5">
                 Multi-Speciality Clinic &amp; Dispensing Pharmacy
               </p>
               <div className="flex items-center justify-center gap-3 text-[11px] text-gray-500 mt-1 font-mono">
-                <span>DL No: DL-TN-CH-12345/20</span>
+                <span>DL No: {settings.dlNumber || 'DL-TN-CH-12345/20'}</span>
                 <span>•</span>
-                <span>GSTIN: 33AAAAA0000A1Z5</span>
+                <span>GSTIN: {settings.gstin || '33AAAAA0000A1Z5'}</span>
               </div>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Phone: +91 98400 12345 | Chennai, Tamil Nadu

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { fetchMedicines, subscribeToRealtimeUpdates } from '@/lib/data-service';
+import { usePharmacySettings } from '@/lib/settings-service';
 import { INITIAL_TEST_PROFILES } from '@/lib/mockData';
 import { AppRole, Medicine } from '@/types/database';
 import {
@@ -30,6 +31,8 @@ import {
   Plus,
   CheckCircle2,
   FileSpreadsheet,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
@@ -58,15 +61,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     isConfigured,
   } = useAuth();
 
+  const { settings, updateSetting } = usePharmacySettings();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
-  const [alerts, setAlerts] = useState<{ lowStock: Medicine[]; outOfStock: Medicine[] }>({
+  const [alerts, setAlerts] = useState<{
+    lowStock: Medicine[];
+    outOfStock: Medicine[];
+    expiringSoon: Medicine[];
+  }>({
     lowStock: [],
     outOfStock: [],
+    expiringSoon: [],
   });
 
   useEffect(() => {
@@ -84,7 +93,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           if (!active) return;
           const outOfStock = meds.filter((m) => (m.total_stock || 0) <= 0);
           const lowStock = meds.filter((m) => (m.total_stock || 0) > 0 && m.is_low_stock);
-          setAlerts({ lowStock, outOfStock });
+          const expiringSoon = meds.filter(
+            (m) => (m.total_stock || 0) > 0 && (m.has_expired || m.has_expiring_soon)
+          );
+          setAlerts({ lowStock, outOfStock, expiringSoon });
         })
         .catch(() => { });
     };
@@ -142,7 +154,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     .join('')
     .toUpperCase();
 
-  const totalAlerts = alerts.outOfStock.length + alerts.lowStock.length;
+  const totalAlerts =
+    (settings.lowStockAlerts ? alerts.outOfStock.length + alerts.lowStock.length : 0) +
+    (settings.expiryAlerts ? alerts.expiringSoon.length : 0);
 
   const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
     <div className="flex flex-col h-full text-white select-none">
@@ -417,8 +431,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               />
             </form>
 
-            {/* Right Controls: Notification Bell + Profile/Role Pill */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            {/* Right Controls: Theme Toggle + Notification Bell + Profile/Role Pill */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Quick Light / Dark Theme Toggle */}
+              <button
+                type="button"
+                onClick={() => updateSetting('theme', settings.theme === 'light' ? 'dark' : 'light')}
+                className="w-9 h-9 rounded-full bg-[#F5F7F6] hover:bg-gray-200/70 flex items-center justify-center text-[#132A24] transition"
+                aria-label="Toggle light and dark theme"
+                title={settings.theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              >
+                {settings.theme === 'light' ? (
+                  <Moon className="w-4 h-4" />
+                ) : (
+                  <Sun className="w-4 h-4 text-[#D9F378]" />
+                )}
+              </button>
+
               {/* Alerts Bell */}
               <div className="relative">
                 <button
@@ -451,26 +480,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       </Link>
                     </div>
                     <div className="max-h-64 overflow-y-auto divide-y divide-gray-100 mt-1">
-                      {alerts.outOfStock.slice(0, 4).map((m) => (
-                        <div key={m.id} className="py-2 flex items-center justify-between text-xs">
-                          <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold shrink-0">
-                            Out of Stock
-                          </span>
-                        </div>
-                      ))}
-                      {alerts.lowStock.slice(0, 4).map((m) => (
-                        <div key={m.id} className="py-2 flex items-center justify-between text-xs">
-                          <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
-                            Low: {m.total_stock}
-                          </span>
-                        </div>
-                      ))}
+                      {settings.lowStockAlerts &&
+                        alerts.outOfStock.slice(0, 4).map((m) => (
+                          <div key={`oos-${m.id}`} className="py-2 flex items-center justify-between text-xs">
+                            <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold shrink-0">
+                              Out of Stock
+                            </span>
+                          </div>
+                        ))}
+                      {settings.lowStockAlerts &&
+                        alerts.lowStock.slice(0, 4).map((m) => (
+                          <div key={`low-${m.id}`} className="py-2 flex items-center justify-between text-xs">
+                            <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+                              Low: {m.total_stock}
+                            </span>
+                          </div>
+                        ))}
+                      {settings.expiryAlerts &&
+                        alerts.expiringSoon.slice(0, 4).map((m) => (
+                          <div key={`exp-${m.id}`} className="py-2 flex items-center justify-between text-xs">
+                            <span className="font-semibold text-gray-800 truncate pr-2">{m.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-bold shrink-0">
+                              {m.has_expired ? 'Expired Batch' : 'Expiring ≤90d'}
+                            </span>
+                          </div>
+                        ))}
                       {totalAlerts === 0 && (
                         <div className="py-6 text-center text-xs text-gray-400 flex flex-col items-center gap-1">
                           <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                          <span>All stock levels healthy</span>
+                          <span>
+                            {!settings.lowStockAlerts && !settings.expiryAlerts
+                              ? 'Alerts muted in Settings'
+                              : 'All stock levels healthy'}
+                          </span>
                         </div>
                       )}
                     </div>

@@ -28,11 +28,13 @@ import {
   LogOut,
   Plus,
   CheckCircle2,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/': { title: 'Overview', subtitle: 'Pharmacy summary, sales & stock analytics' },
   '/inventory': { title: 'Product List', subtitle: "Let's check your pharmacy inventory today" },
+  '/stock-entry': { title: 'Stock Entry (Excel Sheet)', subtitle: 'Add new medicines or daily purchase / usage entries using Excel register columns' },
   '/billing': { title: 'Orders & POS Billing', subtitle: 'FEFO counter billing & recent invoices' },
   '/audit': { title: 'Stock Ledger & Audit', subtitle: 'Date-wise stock movements & audit trail' },
   '/accounts': { title: 'Accounts & Payments', subtitle: 'Chart of accounts, stock valuation & payments' },
@@ -92,6 +94,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     () => [
       { label: 'Overview', href: '/', icon: LayoutGrid, show: true },
       { label: 'Products', href: '/inventory', icon: Package, show: true },
+      { label: 'Stock Entry', href: '/stock-entry', icon: FileSpreadsheet, show: true },
       { label: 'POS & Orders', href: '/billing', icon: ShoppingCart, show: true },
       { label: 'Stock Ledger', href: '/audit', icon: History, show: canViewAudit },
       { label: 'Accounts', href: '/accounts', icon: BookOpen, show: canViewAccounts },

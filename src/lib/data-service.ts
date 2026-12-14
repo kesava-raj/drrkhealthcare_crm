@@ -179,6 +179,29 @@ export async function saveMedicine(
   currentUser?: { id: string; name: string }
 ): Promise<{ success: boolean; data?: Medicine; error?: string }> {
   const configured = isSupabaseConfigured();
+
+  if (configured && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/inventory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_medicine',
+          medicine: medicineData,
+          userId: currentUser?.id,
+          userName: currentUser?.name,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        notifyDataUpdated();
+        return { success: true, data: json.data };
+      }
+    } catch (err) {
+      console.warn('API /api/inventory save_medicine failed:', err);
+    }
+  }
+
   const supabase = configured ? createClient() : null;
 
   if (supabase) {
@@ -319,9 +342,34 @@ export async function softDeleteMedicine(
 
 export async function saveBatch(
   batchData: Partial<Batch>,
-  currentUser?: { id: string; name: string }
+  currentUser?: { id: string; name: string },
+  options?: { skipInitialMovement?: boolean }
 ): Promise<{ success: boolean; data?: Batch; error?: string }> {
   const configured = isSupabaseConfigured();
+
+  if (configured && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/inventory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_batch',
+          batch: batchData,
+          skipInitialMovement: options?.skipInitialMovement,
+          userId: currentUser?.id,
+          userName: currentUser?.name,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        notifyDataUpdated();
+        return { success: true, data: json.data };
+      }
+    } catch (err) {
+      console.warn('API /api/inventory save_batch failed:', err);
+    }
+  }
+
   const supabase = configured ? createClient() : null;
 
   if (supabase) {

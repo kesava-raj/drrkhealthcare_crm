@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Supabase admin client not initialized' }, { status: 500 });
     }
 
-    const { action, medicine, batch, id, userId, userName } = body;
+    const { action, medicine, batch, id, userId, userName, skipInitialMovement } = body;
 
     if (action === 'save_medicine') {
       if (medicine.id) {
@@ -176,8 +176,8 @@ export async function POST(request: Request) {
         if (error) throw error;
 
         // Record stock movement
-        if (data && batch.quantity) {
-          await supabase.from('stock_movements').insert({
+        if (data && batch.quantity && !skipInitialMovement) {
+          const baseBatchMove = {
             medicine_id: batch.medicine_id,
             batch_id: data.id,
             movement_type: 'initial',
@@ -185,7 +185,16 @@ export async function POST(request: Request) {
             balance_after: batch.quantity,
             reason: 'Batch creation',
             created_by: userId || null,
+          };
+          const { error: bmErr } = await supabase.from('stock_movements').insert({
+            ...baseBatchMove,
+            unit_cost: batch.purchase_price || 0,
+            mrp: batch.mrp || 0,
+            bill_amount: Number(((batch.quantity || 0) * (batch.purchase_price || 0)).toFixed(2)),
           });
+          if (bmErr && (bmErr.message.includes('schema cache') || bmErr.message.includes('does not exist'))) {
+            await supabase.from('stock_movements').insert(baseBatchMove);
+          }
         }
 
         return NextResponse.json({ success: true, data });

@@ -470,7 +470,7 @@ export default function BillingPOSPage() {
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 max-h-[60vh] lg:max-h-[700px] overflow-y-auto pr-1">
               {loading ? (
                 <div className="bg-white rounded-2xl border border-gray-200/70 p-10 text-center text-xs text-gray-400">
                   <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#132A24]" />
@@ -551,8 +551,11 @@ export default function BillingPOSPage() {
             </div>
           </div>
 
-          {/* Right: POS Cart & Checkout */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200/70 shadow-sm overflow-hidden lg:sticky lg:top-24">
+          {/* Right on Desktop, Top on Mobile: POS Cart & Checkout */}
+          <div
+            id="current-bill-panel"
+            className="order-first lg:order-last lg:col-span-5 bg-white rounded-2xl border border-gray-200/70 shadow-sm overflow-hidden lg:sticky lg:top-24"
+          >
             <div className="bg-[#132A24] text-white px-5 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center">
@@ -611,9 +614,9 @@ export default function BillingPOSPage() {
             {/* Cart Items */}
             <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
               {cart.length === 0 ? (
-                <div className="py-10 text-center text-xs text-gray-400">
+                <div className="py-6 sm:py-10 text-center text-xs text-gray-400">
                   <ShoppingCart className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-                  Select medicines from the left to build a bill.
+                  Tap &ldquo;+ Add to Bill&rdquo; on any medicine to build a bill.
                 </div>
               ) : (
                 cart.map((item, idx) => (
@@ -846,6 +849,28 @@ export default function BillingPOSPage() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {activeView === 'pos' && cart.length > 0 && (
+        <div className="fixed bottom-4 inset-x-4 z-40 lg:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              document.getElementById('current-bill-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="w-full py-3 px-4 rounded-2xl bg-[#132A24] text-white shadow-xl border border-[#23483E] flex items-center justify-between text-xs font-extrabold"
+          >
+            <span className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-[#D9F378] text-[#132A24] font-black">
+                {cart.length}
+              </span>
+              <span>Current Bill</span>
+            </span>
+            <span className="text-[#D9F378] font-mono">
+              {currencySymbol}{grandTotal.toFixed(2)} • View Top ↑
+            </span>
+          </button>
         </div>
       )}
 

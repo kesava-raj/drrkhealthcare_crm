@@ -2,11 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  Medicine,
-  Supplier,
-  StockMovement,
-} from '@/types/database';
+import { Medicine, Supplier, StockMovement } from '@/types/database';
 import {
   fetchMedicines,
   fetchSuppliers,
@@ -18,21 +14,21 @@ import {
 } from '@/lib/data-service';
 import { useAuth } from '@/lib/auth-context';
 import {
+  RefreshCw,
   Plus,
+  Pill,
+  Pencil,
   Trash2,
-  Save,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
-  RefreshCw,
-  FileSpreadsheet,
-  ArrowRight,
-  ChevronDown,
-  ChevronUp,
+  Save,
+  FileText,
   Layers,
+  ArrowRight,
+  Calendar,
 } from 'lucide-react';
 
-const CATEGORIES = [
+const NEW_MEDICINE_CATEGORIES = [
   'Tablet',
   'Capsule',
   'Injection',
@@ -61,33 +57,32 @@ const MONTHS_UPPER = [
   'DECEMBER',
 ];
 
-interface EntryRow {
-  rowId: string;
+const DRAFT_STORAGE_KEY = 'drrk_stock_entry_draft_v1';
+
+interface QueuedEntry {
+  queueId: string;
   mode: 'existing' | 'new';
-  rowCategory: string;
   medicineId: string;
-  // For brand-new medicine
-  newName: string;
-  newCategory: string;
-  newStrength: string;
-  newPackSize: string;
-  newGst: number;
-  // Excel Stock Register columns
+  medicineName: string;
+  category: string;
+  unitPackSize: string;
+  strength: string;
+  gstPct: number;
+  prevBalance: number;
   entryDate: string;
-  received: string;
-  unitCost: string;
-  mrp: string;
-  free: string;
-  used: string;
-  billOverride: string;
-  sellOverride: string;
-  // Optional batch / invoice info
-  showAdvanced: boolean;
-  createNewBatch: boolean;
+  received: number;
+  unitCost: number;
+  mrp: number;
+  free: number;
+  used: number;
+  billAmount: number;
+  sellAmount: number;
+  newBalance: number;
+  closingAmount: number;
   batchNumber: string;
   expiryDate: string;
+  createNewBatch: boolean;
   supplierId: string;
-  notes: string;
 }
 
 function defaultExpiry(): string {
@@ -103,35 +98,6 @@ function monthLabelFromDate(dateStr: string): string {
   return 'CURRENT';
 }
 
-function createEmptyRow(firstMed?: Medicine, mode: 'existing' | 'new' = 'existing'): EntryRow {
-  const firstBatch = mode === 'existing' ? firstMed?.batches?.[0] : undefined;
-  return {
-    rowId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    mode,
-    rowCategory: mode === 'existing' ? firstMed?.category || 'ALL' : 'Tablet',
-    medicineId: mode === 'existing' ? firstMed?.id || '' : '',
-    newName: '',
-    newCategory: 'Tablet',
-    newStrength: '',
-    newPackSize: '1 Unit',
-    newGst: 12,
-    entryDate: new Date().toISOString().slice(0, 10),
-    received: '',
-    unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
-    mrp: mode === 'existing' && firstMed?.mrp ? String(firstMed.mrp) : '',
-    free: '',
-    used: '',
-    billOverride: '',
-    sellOverride: '',
-    showAdvanced: false,
-    createNewBatch: false,
-    batchNumber: '',
-    expiryDate: defaultExpiry(),
-    supplierId: '',
-    notes: '',
-  };
-}
-
 export default function StockEntryPage() {
   const { user, canEditInventory } = useAuth();
   const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₹';
@@ -140,8 +106,38 @@ export default function StockEntryPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [recentMovements, setRecentMovements] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
-  const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [rows, setRows] = useState<EntryRow[]>([]);
+
+  // Mode Tabs: Restock Existing vs Add New Medicine
+  const [mode, setMode] = useState<'existing' | 'new'>('existing');
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
+
+  // Step 1: Select Medicine / New Medicine Fields
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedMedicineId, setSelectedMedicineId] = useState<string>('');
+  const [newName, setNewName] = useState('');
+  const [newCategory, setNewCategory] = useState('Tablet');
+  const [newStrength, setNewStrength] = useState('');
+  const [newPackSize, setNewPackSize] = useState('1 Unit');
+  const [newGst, setNewGst] = useState('12');
+
+  // Step 2: Stock & Pricing (Excel Register Columns)
+  const [entryDate, setEntryDate] = useState('');
+  const [receivedInput, setReceivedInput] = useState('');
+  const [freeInput, setFreeInput] = useState('');
+  const [unitCostInput, setUnitCostInput] = useState('');
+  const [mrpInput, setMrpInput] = useState('');
+  const [usedInput, setUsedInput] = useState('');
+  const [billInput, setBillInput] = useState('');
+  const [sellInput, setSellInput] = useState('');
+  const [batchNumber, setBatchNumber] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [createNewBatch, setCreateNewBatch] = useState(false);
+  const [supplierId, setSupplierId] = useState('');
+
+  // Step 3: Queued Stock Entry List + Remarks
+  const [entryList, setEntryList] = useState<QueuedEntry[]>([]);
+  const [remarks, setRemarks] = useState('');
+
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -156,23 +152,39 @@ export default function StockEntryPage() {
       ]);
       setMedicines(meds);
       setSuppliers(sups);
-      setRecentMovements(movRes.movements.slice(0, 12));
-      setRows((prev) => (prev.length === 0 ? [createEmptyRow(meds[0])] : prev));
+      setRecentMovements(movRes.movements.slice(0, 6));
+
+      if (meds.length > 0 && !selectedMedicineId) {
+        const first = meds[0];
+        const firstBatch = first.batches?.[0];
+        setSelectedCategory(first.category || 'ALL');
+        setSelectedMedicineId(first.id);
+        setUnitCostInput(firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '');
+        setMrpInput(first.mrp ? String(first.mrp) : firstBatch?.mrp ? String(firstBatch.mrp) : '');
+        setBatchNumber(firstBatch?.batch_number || '');
+        if (firstBatch?.expiry_date) setExpiryDate(firstBatch.expiry_date);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    setEntryDate((prev) => prev || new Date().toISOString().slice(0, 10));
+    setExpiryDate((prev) => prev || defaultExpiry());
     loadData();
+    try {
+      const savedDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (savedDraft) {
+        const parsed = JSON.parse(savedDraft);
+        if (Array.isArray(parsed.entryList)) setEntryList(parsed.entryList);
+        if (typeof parsed.remarks === 'string') setRemarks(parsed.remarks);
+      }
+    } catch {
+      // ignore invalid draft
+    }
     return subscribeToRealtimeUpdates(loadData);
   }, []);
-
-  const medMap = useMemo(() => {
-    const map = new Map<string, Medicine>();
-    medicines.forEach((m) => map.set(m.id, m));
-    return map;
-  }, [medicines]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -182,194 +194,251 @@ export default function StockEntryPage() {
     return ['ALL', ...Array.from(set).sort()];
   }, [medicines]);
 
-  const groupedMedicines = useMemo(() => {
-    const filtered =
-      categoryFilter === 'ALL'
-        ? medicines
-        : medicines.filter((m) => m.category === categoryFilter);
-    const groups = new Map<string, Medicine[]>();
-    filtered.forEach((m) => {
-      const cat = m.category || 'Other';
-      const arr = groups.get(cat) || [];
-      arr.push(m);
-      groups.set(cat, arr);
-    });
-    return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [medicines, categoryFilter]);
+  const categoryMedicines = useMemo(() => {
+    if (selectedCategory === 'ALL') return medicines;
+    return medicines.filter((m) => m.category === selectedCategory);
+  }, [medicines, selectedCategory]);
 
-  const computeRowMetrics = (r: EntryRow) => {
-    const med = r.mode === 'existing' ? medMap.get(r.medicineId) : undefined;
-    const prevBal = med ? med.total_stock || 0 : 0;
-    const rec = Math.max(0, Number(r.received) || 0);
-    const free = Math.max(0, Number(r.free) || 0);
-    const used = Math.max(0, Number(r.used) || 0);
-    const cost = Math.max(0, Number(r.unitCost) || 0);
-    const mrp = Math.max(0, Number(r.mrp) || 0);
+  const activeMedicine = useMemo(
+    () => medicines.find((m) => m.id === selectedMedicineId) || categoryMedicines[0] || null,
+    [medicines, selectedMedicineId, categoryMedicines]
+  );
 
-    const autoBill = Number((rec * cost).toFixed(2));
-    const bill = r.billOverride !== '' ? Number(r.billOverride) || 0 : autoBill;
-
-    const autoSell = Number((used * mrp).toFixed(2));
-    const sell = r.sellOverride !== '' ? Number(r.sellOverride) || 0 : autoSell;
-
-    const balance = Math.max(0, prevBal + rec + free - used);
-    const closingRate = mrp > 0 ? mrp : cost;
-    const closingAmount = Number((balance * closingRate).toFixed(2));
-
-    return {
-      med,
-      prevBal,
-      rec,
-      free,
-      used,
-      cost,
-      mrp,
-      bill,
-      sell,
-      balance,
-      closingAmount,
-    };
+  const applyMedicineDefaults = (med?: Medicine | null) => {
+    if (!med) return;
+    const batch = med.batches?.[0];
+    setSelectedMedicineId(med.id);
+    setUnitCostInput(batch?.purchase_price ? String(batch.purchase_price) : '');
+    setMrpInput(med.mrp ? String(med.mrp) : batch?.mrp ? String(batch.mrp) : '');
+    setBatchNumber(batch?.batch_number || '');
+    setExpiryDate(batch?.expiry_date || defaultExpiry());
+    setCreateNewBatch(false);
   };
 
-  const totals = useMemo(() => {
-    return rows.reduce(
-      (acc, r) => {
-        const m = computeRowMetrics(r);
-        acc.rec += m.rec;
-        acc.free += m.free;
-        acc.used += m.used;
-        acc.bill += m.bill;
-        acc.sell += m.sell;
-        acc.balance += m.balance;
-        acc.closingAmount += m.closingAmount;
-        return acc;
-      },
-      { rec: 0, free: 0, used: 0, bill: 0, sell: 0, balance: 0, closingAmount: 0 }
-    );
-  }, [rows, medMap]);
-
-  const updateRow = (rowId: string, patch: Partial<EntryRow>) => {
-    setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
-  };
-
-  const handleRowCategoryChange = (rowId: string, category: string) => {
-    const list =
-      category === 'ALL'
-        ? medicines
-        : medicines.filter((m) => m.category === category);
-    const first = list[0];
-    const firstBatch = first?.batches?.[0];
-    setRows((prev) =>
-      prev.map((r) => {
-        if (r.rowId !== rowId) return r;
-        if (r.mode === 'new') {
-          return {
-            ...r,
-            rowCategory: category,
-            newCategory: category === 'ALL' ? 'Tablet' : category,
-          };
-        }
-        return {
-          ...r,
-          rowCategory: category,
-          medicineId: first?.id || '',
-          unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
-          mrp: first?.mrp ? String(first.mrp) : firstBatch?.mrp ? String(firstBatch.mrp) : '',
-        };
-      })
-    );
-  };
-
-  const handleSelectMedicine = (rowId: string, medId: string) => {
-    if (medId === '__NEW__') {
-      updateRow(rowId, {
-        mode: 'new',
-        medicineId: '',
-        unitCost: '',
-        mrp: '',
-      });
-      return;
+  const handleCategoryChange = (cat: string) => {
+    setSelectedCategory(cat);
+    const list = cat === 'ALL' ? medicines : medicines.filter((m) => m.category === cat);
+    if (list.length > 0) {
+      applyMedicineDefaults(list[0]);
+    } else {
+      setSelectedMedicineId('');
     }
-    const med = medMap.get(medId);
-    const firstBatch = med?.batches?.[0];
-    updateRow(rowId, {
-      mode: 'existing',
-      rowCategory: med?.category || 'ALL',
-      medicineId: medId,
-      unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
-      mrp: med?.mrp ? String(med.mrp) : firstBatch?.mrp ? String(firstBatch.mrp) : '',
-    });
   };
 
-  const handleAddRow = () => {
-    const filteredFirst =
-      groupedMedicines[0]?.[1]?.[0] || medicines[0];
-    setRows((prev) => [...prev, createEmptyRow(filteredFirst)]);
-  };
-
-  const handleRemoveRow = (rowId: string) => {
-    setRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.rowId !== rowId)));
-  };
-
-  const handleSaveAll = async () => {
-    if (!canEditInventory) {
-      setErrorMsg('Switch role to Admin or Pharmacist to save stock entries.');
-      return;
+  const handleModeSwitch = (nextMode: 'existing' | 'new') => {
+    setMode(nextMode);
+    setEditingQueueId(null);
+    setErrorMsg(null);
+    if (nextMode === 'new') {
+      setNewName('');
+      setNewStrength('');
+      setUnitCostInput('');
+      setMrpInput('');
+      setReceivedInput('');
+      setFreeInput('');
+      setUsedInput('');
+      setBillInput('');
+      setSellInput('');
+      setBatchNumber(`SR-${Date.now().toString().slice(-5)}`);
+      setExpiryDate(defaultExpiry());
+    } else {
+      applyMedicineDefaults(activeMedicine || medicines[0]);
     }
+  };
 
+  // Live auto-calculations for preview & queueing
+  const recQty = Math.max(0, Number(receivedInput) || 0);
+  const freeQty = Math.max(0, Number(freeInput) || 0);
+  const usedQty = Math.max(0, Number(usedInput) || 0);
+  const unitCost = Math.max(0, Number(unitCostInput) || 0);
+  const mrpVal = Math.max(0, Number(mrpInput) || 0);
+  const computedBill =
+    billInput !== '' ? Math.max(0, Number(billInput) || 0) : Number((recQty * unitCost).toFixed(2));
+  const computedSell =
+    sellInput !== '' ? Math.max(0, Number(sellInput) || 0) : Number((usedQty * mrpVal).toFixed(2));
+
+  const currentPrevBal = mode === 'existing' ? activeMedicine?.total_stock || 0 : 0;
+  const projectedBalance = Math.max(0, currentPrevBal + recQty + freeQty - usedQty);
+  const projectedClosingVal = Number(
+    (projectedBalance * (mrpVal > 0 ? mrpVal : unitCost)).toFixed(2)
+  );
+
+  const handleAddToList = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    // Validate before saving
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const metrics = computeRowMetrics(r);
-      if (r.mode === 'existing' && !r.medicineId) {
-        setErrorMsg(`Row ${i + 1}: Please select a medicine.`);
-        return;
-      }
-      if (r.mode === 'new' && !r.newName.trim()) {
-        setErrorMsg(`Row ${i + 1}: Please enter the new medicine name.`);
-        return;
-      }
-      if (metrics.rec === 0 && metrics.free === 0 && metrics.used === 0 && r.mode === 'existing') {
-        setErrorMsg(`Row ${i + 1}: Enter a quantity in RECEIVED, FREE, or USED.`);
-        return;
-      }
+    if (mode === 'existing' && !activeMedicine) {
+      setErrorMsg('Please select a category and medicine first.');
+      return;
+    }
+    if (mode === 'new' && !newName.trim()) {
+      setErrorMsg('Please enter the new medicine name.');
+      return;
+    }
+    if (recQty === 0 && freeQty === 0 && usedQty === 0 && mode === 'existing') {
+      setErrorMsg('Enter quantity in Received, Free, or Used before adding to the list.');
+      return;
+    }
+
+    const item: QueuedEntry = {
+      queueId: editingQueueId || `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      mode,
+      medicineId: mode === 'existing' ? activeMedicine!.id : '',
+      medicineName: mode === 'existing' ? activeMedicine!.name : newName.trim().toUpperCase(),
+      category: mode === 'existing' ? activeMedicine!.category : newCategory,
+      unitPackSize: mode === 'existing' ? activeMedicine!.unit_pack_size || '1 Unit' : newPackSize || '1 Unit',
+      strength: mode === 'existing' ? activeMedicine!.strength || '' : newStrength.trim() || 'Standard',
+      gstPct: mode === 'existing' ? activeMedicine!.tax_gst_percentage || 12 : Number(newGst) || 12,
+      prevBalance: currentPrevBal,
+      entryDate,
+      received: recQty,
+      unitCost,
+      mrp: mrpVal,
+      free: freeQty,
+      used: usedQty,
+      billAmount: computedBill,
+      sellAmount: computedSell,
+      newBalance: projectedBalance,
+      closingAmount: projectedClosingVal,
+      batchNumber: batchNumber.trim() || `SR-${Date.now().toString().slice(-5)}`,
+      expiryDate: expiryDate || defaultExpiry(),
+      createNewBatch: mode === 'new' ? true : createNewBatch,
+      supplierId,
+    };
+
+    if (editingQueueId) {
+      setEntryList((prev) => prev.map((q) => (q.queueId === editingQueueId ? item : q)));
+      setEditingQueueId(null);
+    } else {
+      setEntryList((prev) => [...prev, item]);
+    }
+
+    // Reset quantities for next entry smoothly
+    setReceivedInput('');
+    setFreeInput('');
+    setUsedInput('');
+    setBillInput('');
+    setSellInput('');
+    if (mode === 'new') {
+      setNewName('');
+      setNewStrength('');
+      setUnitCostInput('');
+      setMrpInput('');
+    }
+  };
+
+  const handleEditQueuedItem = (item: QueuedEntry) => {
+    setEditingQueueId(item.queueId);
+    setMode(item.mode);
+    if (item.mode === 'existing') {
+      setSelectedCategory(item.category || 'ALL');
+      setSelectedMedicineId(item.medicineId);
+    } else {
+      setNewName(item.medicineName);
+      setNewCategory(item.category);
+      setNewStrength(item.strength);
+      setNewPackSize(item.unitPackSize);
+      setNewGst(String(item.gstPct));
+    }
+    setEntryDate(item.entryDate);
+    setReceivedInput(item.received ? String(item.received) : '');
+    setFreeInput(item.free ? String(item.free) : '');
+    setUsedInput(item.used ? String(item.used) : '');
+    setUnitCostInput(item.unitCost ? String(item.unitCost) : '');
+    setMrpInput(item.mrp ? String(item.mrp) : '');
+    setBillInput(item.billAmount ? String(item.billAmount) : '');
+    setSellInput(item.sellAmount ? String(item.sellAmount) : '');
+    setBatchNumber(item.batchNumber);
+    setExpiryDate(item.expiryDate);
+    setCreateNewBatch(item.createNewBatch);
+    setSupplierId(item.supplierId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRemoveQueuedItem = (queueId: string) => {
+    setEntryList((prev) => prev.filter((q) => q.queueId !== queueId));
+    if (editingQueueId === queueId) setEditingQueueId(null);
+  };
+
+  const listTotals = useMemo(() => {
+    return entryList.reduce(
+      (acc, q) => {
+        acc.received += q.received;
+        acc.free += q.free;
+        acc.used += q.used;
+        acc.bill += q.billAmount;
+        acc.sell += q.sellAmount;
+        return acc;
+      },
+      { received: 0, free: 0, used: 0, bill: 0, sell: 0 }
+    );
+  }, [entryList]);
+
+  const handleSaveAsDraft = () => {
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ entryList, remarks }));
+      setSuccessMsg(`Saved draft (${entryList.length} item(s)) locally in this browser.`);
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg('Unable to save draft to browser storage.');
+    }
+  };
+
+  const handleCancelList = () => {
+    setEntryList([]);
+    setRemarks('');
+    setEditingQueueId(null);
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveStockEntry = async () => {
+    if (!canEditInventory) {
+      setErrorMsg('Switch active user to Dr. Ramkumar (Admin) or Pharmacist (Uma / Abishek) to save stock.');
+      return;
+    }
+
+    if (entryList.length === 0) {
+      setErrorMsg('Your Stock Entry List is empty. Click "+ Add to List" first.');
+      return;
     }
 
     setSaving(true);
-    let savedEntries = 0;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    let savedMovements = 0;
     let newMedsCreated = 0;
 
     try {
-      for (const r of rows) {
-        const m = computeRowMetrics(r);
-        let targetMedId = r.medicineId;
-        let targetBatchId: string | null = m.med?.batches?.[0]?.id || null;
+      for (const q of entryList) {
+        let targetMedId = q.medicineId;
+        const matchedMed = medicines.find((m) => m.id === q.medicineId);
+        let targetBatchId: string | null = matchedMed?.batches?.[0]?.id || null;
 
-        // 1. Create new medicine + initial batch container if needed
-        if (r.mode === 'new') {
+        if (q.mode === 'new') {
           const medRes = await saveMedicine(
             {
-              name: r.newName.trim().toUpperCase(),
-              generic_name: r.newName.trim().toUpperCase(),
+              name: q.medicineName,
+              generic_name: q.medicineName,
               manufacturer: 'Stock Register Entry',
-              category: r.newCategory,
-              strength: r.newStrength.trim() || 'Standard',
-              unit_pack_size: r.newPackSize.trim() || '1 Unit',
+              category: q.category,
+              strength: q.strength || 'Standard',
+              unit_pack_size: q.unitPackSize || '1 Unit',
               hsn_code: '30049099',
-              tax_gst_percentage: Number(r.newGst) || 12,
-              mrp: m.mrp,
-              default_supplier_id: r.supplierId || null,
+              tax_gst_percentage: q.gstPct || 12,
+              mrp: q.mrp,
+              default_supplier_id: q.supplierId || null,
               reorder_level: 10,
               prescription_required: false,
             },
             user ? { id: user.id, name: user.full_name } : undefined
           );
-
           if (!medRes.success || !medRes.data) {
-            throw new Error(medRes.error || `Failed to create medicine "${r.newName}"`);
+            throw new Error(medRes.error || `Failed to create medicine ${q.medicineName}`);
           }
           targetMedId = medRes.data.id;
           newMedsCreated++;
@@ -377,31 +446,30 @@ export default function StockEntryPage() {
           const batchRes = await saveBatch(
             {
               medicine_id: targetMedId,
-              batch_number: r.batchNumber.trim() || `SR-${Date.now().toString().slice(-5)}`,
-              expiry_date: r.expiryDate || defaultExpiry(),
+              batch_number: q.batchNumber,
+              expiry_date: q.expiryDate,
               quantity: 0,
-              purchase_price: m.cost,
-              mrp: m.mrp,
-              supplier_id: r.supplierId || null,
+              purchase_price: q.unitCost,
+              mrp: q.mrp,
+              supplier_id: q.supplierId || null,
               storage_location: 'Main Pharmacy Rack',
             },
             user ? { id: user.id, name: user.full_name } : undefined,
             { skipInitialMovement: true }
           );
-
           if (batchRes.success && batchRes.data) {
             targetBatchId = batchRes.data.id;
           }
-        } else if (r.createNewBatch || !targetBatchId) {
+        } else if (q.createNewBatch || !targetBatchId) {
           const batchRes = await saveBatch(
             {
               medicine_id: targetMedId,
-              batch_number: r.batchNumber.trim() || `SR-${Date.now().toString().slice(-5)}`,
-              expiry_date: r.expiryDate || defaultExpiry(),
+              batch_number: q.batchNumber,
+              expiry_date: q.expiryDate,
               quantity: 0,
-              purchase_price: m.cost,
-              mrp: m.mrp,
-              supplier_id: r.supplierId || null,
+              purchase_price: q.unitCost,
+              mrp: q.mrp,
+              supplier_id: q.supplierId || null,
               storage_location: 'Main Pharmacy Rack',
             },
             user ? { id: user.id, name: user.full_name } : undefined,
@@ -412,64 +480,57 @@ export default function StockEntryPage() {
           }
         }
 
-        // 2. Record Stock IN (RECEIVED + FREE)
-        if (m.rec > 0 || m.free > 0) {
-          const inRes = await recordStockMovement({
+        const noteSuffix = remarks.trim() ? ` | ${remarks.trim()}` : '';
+
+        if (q.received > 0 || q.free > 0) {
+          const resIn = await recordStockMovement({
             medicine_id: targetMedId,
             batch_id: targetBatchId,
             movement_type: 'purchase',
-            quantity_change: m.rec + m.free,
-            movement_date: r.entryDate,
-            reason:
-              r.notes.trim() ||
-              `Excel Stock Entry (${monthLabelFromDate(r.entryDate)}): Rec ${m.rec}${m.free > 0 ? ` + ${m.free} Free` : ''}`,
+            quantity_change: q.received + q.free,
+            movement_date: q.entryDate,
+            reason: `Stock Entry (${monthLabelFromDate(q.entryDate)}): Rec ${q.received}${
+              q.free > 0 ? ` + ${q.free} Free` : ''
+            }${noteSuffix}`,
             created_by: user?.id,
             user_name: user?.full_name || 'Staff',
-            free_quantity: m.free,
-            unit_cost: m.cost,
-            mrp: m.mrp,
-            bill_amount: m.bill,
+            free_quantity: q.free,
+            unit_cost: q.unitCost,
+            mrp: q.mrp,
+            bill_amount: q.billAmount,
           });
-          if (!inRes.success) {
-            throw new Error(inRes.error || 'Failed to save purchase entry');
-          }
-          savedEntries++;
+          if (!resIn.success) throw new Error(resIn.error || 'Failed to save purchase movement');
+          savedMovements++;
         }
 
-        // 3. Record Stock OUT (USED)
-        if (m.used > 0) {
-          const outRes = await recordStockMovement({
+        if (q.used > 0) {
+          const resOut = await recordStockMovement({
             medicine_id: targetMedId,
             batch_id: targetBatchId,
             movement_type: 'sale',
-            quantity_change: -m.used,
-            movement_date: r.entryDate,
-            reason:
-              r.notes.trim() ||
-              `Excel Stock Entry Usage (${monthLabelFromDate(r.entryDate)}): Used ${m.used}`,
+            quantity_change: -q.used,
+            movement_date: q.entryDate,
+            reason: `Stock Entry Usage (${monthLabelFromDate(q.entryDate)}): Used ${q.used}${noteSuffix}`,
             created_by: user?.id,
             user_name: user?.full_name || 'Staff',
-            unit_cost: m.cost,
-            mrp: m.mrp,
-            sell_amount: m.sell,
+            unit_cost: q.unitCost,
+            mrp: q.mrp,
+            sell_amount: q.sellAmount,
           });
-          if (!outRes.success) {
-            throw new Error(outRes.error || 'Failed to save usage entry');
-          }
-          savedEntries++;
+          if (!resOut.success) throw new Error(resOut.error || 'Failed to save usage movement');
+          savedMovements++;
         }
       }
 
+      handleCancelList();
       await loadData();
-      setRows([createEmptyRow(medicines[0])]);
       setSuccessMsg(
-        `Saved ${savedEntries} stock movement(s)${
+        `Saved ${savedMovements} stock movement(s)${
           newMedsCreated > 0 ? ` and ${newMedsCreated} new medicine(s)` : ''
         } live to Supabase & Stock Register!`
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to save stock entries';
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save Stock Entry.');
     } finally {
       setSaving(false);
     }
@@ -477,45 +538,44 @@ export default function StockEntryPage() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Top Banner + Quick How-To Strip */}
-      <div className="rounded-2xl bg-gradient-to-br from-[#193B33] to-[#112621] text-white p-4 sm:p-6 shadow-md">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D9F378]/15 border border-[#D9F378]/30 text-[#D9F378] text-[10px] font-bold">
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>EXCEL REGISTER COLUMN ENTRY (LIVE SUPABASE SYNC)</span>
-            </div>
-            <h1 className="text-lg sm:text-xl font-black tracking-tight">
-              Daily &amp; Monthly Stock Entry Sheet
-            </h1>
-            <p className="text-xs text-[#B5C7C1] max-w-2xl">
-              Enter purchases, free units, dealer cost, MRP, and usage using the exact Excel columns (
-              <span className="text-white font-semibold">
-                MONTH, RECEIVED, AMOUNT, MRP, FREE, USED, BILL, SELL, BALANCE, CLOSING AMOUNT
-              </span>
-              ). Saving updates Product Stock, Counter POS, and Analytics charts immediately.
-            </p>
-          </div>
+      {/* Mode Switcher Tabs: Restock Existing vs Add New Medicine */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-2xl bg-white p-1 border border-gray-200/80 shadow-2xs gap-1">
+          <button
+            type="button"
+            onClick={() => handleModeSwitch('existing')}
+            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-extrabold transition ${
+              mode === 'existing'
+                ? 'bg-[#132A24] text-[#D9F378] shadow-xs'
+                : 'text-gray-600 hover:text-[#132A24]'
+            }`}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Restock Existing Medicine</span>
+          </button>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href="/audit"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#D9F378]" />
-              <span>View Stock Register</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-xs font-extrabold transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Row</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => handleModeSwitch('new')}
+            className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-extrabold transition ${
+              mode === 'new'
+                ? 'bg-[#132A24] text-[#D9F378] shadow-xs'
+                : 'text-gray-600 hover:text-[#132A24]'
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add New Medicine</span>
+          </button>
         </div>
+
+        <Link
+          href="/audit"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white border border-gray-200 text-xs font-bold text-[#132A24] hover:bg-gray-50 shadow-2xs transition"
+        >
+          <Layers className="w-3.5 h-3.5 text-emerald-700" />
+          <span>View Full Stock Register</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
       {/* Feedback Alerts */}
@@ -541,742 +601,683 @@ export default function StockEntryPage() {
             href="/audit"
             className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#132A24] text-[#D9F378] text-[11px] font-bold"
           >
-            Open Analytics &amp; Register →
+            Open Stock Register &amp; Charts →
           </Link>
         </div>
       )}
 
-      {/* Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-gray-200/70 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs font-bold text-[#132A24]">Filter Category:</label>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3.5 py-2 rounded-full border border-gray-200 bg-[#F5F7F6] text-xs font-bold text-[#132A24] focus:outline-hidden"
-          >
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c === 'ALL' ? `All Categories (${medicines.length})` : c}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              const newRow = createEmptyRow(undefined, 'new');
-              newRow.showAdvanced = true;
-              setRows((prev) => [...prev, newRow]);
-            }}
-            className="px-3.5 py-2 rounded-full bg-[#F5F7F6] hover:bg-gray-200/70 text-[#132A24] text-xs font-extrabold inline-flex items-center gap-1.5 transition"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
-            <span>+ Add Brand New Medicine Row</span>
-          </button>
+      {/* CARD 1: 3-STEP ENTRY FORM */}
+      <div className="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-6 shadow-2xs space-y-5">
+        {/* Step Indicator Row */}
+        <div className="flex flex-wrap items-center gap-4 sm:gap-8 pb-3 border-b border-gray-100 text-xs font-extrabold">
+          <div className="flex items-center gap-2 text-[#132A24]">
+            <span className="w-6 h-6 rounded-full bg-[#132A24] text-[#D9F378] flex items-center justify-center text-[11px] font-black">
+              1
+            </span>
+            <span>{mode === 'existing' ? 'Select Medicine' : 'New Medicine Details'}</span>
+          </div>
+          <div className="flex items-center gap-2 text-gray-500">
+            <span className="w-6 h-6 rounded-full bg-[#F5F7F6] text-[#132A24] flex items-center justify-center text-[11px] font-black border border-gray-200">
+              2
+            </span>
+            <span>Stock &amp; Pricing (Excel Columns)</span>
+          </div>
+          <div className="flex items-center gap-2 text-gray-500">
+            <span className="w-6 h-6 rounded-full bg-[#F5F7F6] text-[#132A24] flex items-center justify-center text-[11px] font-black border border-gray-200">
+              3
+            </span>
+            <span>Add to Entry List</span>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleSaveAll}
-          disabled={saving || loading}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#132A24] hover:bg-[#1D3E37] text-white text-xs font-extrabold shadow-sm transition disabled:opacity-50"
-        >
-          {saving ? (
-            <RefreshCw className="w-4 h-4 animate-spin text-[#D9F378]" />
-          ) : (
-            <Save className="w-4 h-4 text-[#D9F378]" />
-          )}
-          <span>{saving ? 'Saving to Supabase...' : `Save ${rows.length} Entry Row(s) Live`}</span>
-        </button>
+        {/* Step 1 Grid: Category -> Medicine Drop Box OR Type New + Medicine Preview Card */}
+        {mode === 'existing' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
+            <div className="lg:col-span-3">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                Category <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={selectedCategory}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24] focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'ALL' ? `All Categories (${medicines.length})` : cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-4">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                Medicine <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={activeMedicine?.id || ''}
+                onChange={(e) => {
+                  const found = medicines.find((m) => m.id === e.target.value);
+                  applyMedicineDefaults(found);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24] focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+              >
+                {categoryMedicines.map((med) => (
+                  <option key={med.id} value={med.id}>
+                    {med.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Right Preview Pill Card matching reference mockup */}
+            <div className="lg:col-span-5 rounded-2xl bg-[#F5F7F6] border border-gray-200/80 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#132A24] text-[#D9F378] flex items-center justify-center shrink-0">
+                  <Pill className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-[#132A24] truncate">
+                    {activeMedicine?.name || 'Select a Medicine'}
+                  </p>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    Category: <strong>{activeMedicine?.category || '—'}</strong> | Unit:{' '}
+                    {activeMedicine?.unit_pack_size || '1 Unit'}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="block text-[10px] font-bold text-gray-400">Current Balance</span>
+                <span className="inline-block mt-0.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black font-mono">
+                  {activeMedicine?.total_stock ?? 0} Units
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-end">
+            <div className="lg:col-span-3">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                Category <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
+              >
+                {NEW_MEDICINE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-4">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                New Medicine Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. INJ. MONOCEF 1G"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-[#132A24]"
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                Strength
+              </label>
+              <input
+                type="text"
+                value={newStrength}
+                onChange={(e) => setNewStrength(e.target.value)}
+                placeholder="500MG / 1ML"
+                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                Pack / Unit
+              </label>
+              <input
+                type="text"
+                value={newPackSize}
+                onChange={(e) => setNewPackSize(e.target.value)}
+                placeholder="10 Tabs / Strip"
+                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs"
+              />
+            </div>
+            <div className="lg:col-span-1">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1.5">
+                GST %
+              </label>
+              <input
+                type="number"
+                value={newGst}
+                onChange={(e) => setNewGst(e.target.value)}
+                className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Step 2 Grid: Excel Register Columns + Batch + Add to List */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-12 gap-3 items-end">
+          <div className="col-span-2 sm:col-span-1 lg:col-span-2">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Month / Date <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="date"
+              value={entryDate}
+              onChange={(e) => setEntryDate(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-mono text-[#132A24]"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Received <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={receivedInput}
+              onChange={(e) => setReceivedInput(e.target.value)}
+              placeholder="0"
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-bold text-emerald-700"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Free
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={freeInput}
+              onChange={(e) => setFreeInput(e.target.value)}
+              placeholder="0"
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Amount ({currency})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={unitCostInput}
+              onChange={(e) => setUnitCostInput(e.target.value)}
+              placeholder="0.00"
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              MRP ({currency})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={mrpInput}
+              onChange={(e) => setMrpInput(e.target.value)}
+              placeholder="0.00"
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Used
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={usedInput}
+              onChange={(e) => setUsedInput(e.target.value)}
+              placeholder="0"
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-mono font-bold text-rose-700"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Bill ({currency})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={billInput}
+              onChange={(e) => setBillInput(e.target.value)}
+              placeholder={computedBill.toFixed(0)}
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Sell ({currency})
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={sellInput}
+              onChange={(e) => setSellInput(e.target.value)}
+              placeholder={computedSell.toFixed(0)}
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+              Batch No.
+            </label>
+            <input
+              type="text"
+              value={batchNumber}
+              onChange={(e) => setBatchNumber(e.target.value)}
+              placeholder="Batch #"
+              className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+            />
+          </div>
+
+          <div className="lg:col-span-2 flex items-end gap-2 col-span-2 sm:col-span-3">
+            <div className="flex-1 min-w-0">
+              <label className="block text-[11px] font-extrabold text-[#132A24] mb-1">
+                Expiry Date
+              </label>
+              <div className="relative">
+                <input
+                  type="date"
+                  value={expiryDate}
+                  onChange={(e) => setExpiryDate(e.target.value)}
+                  className="w-full px-2.5 py-2.5 rounded-xl border border-gray-200 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAddToList}
+              disabled={loading}
+              className="px-4 py-2.5 rounded-xl bg-[#132A24] hover:bg-[#1D3E37] text-[#D9F378] text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{editingQueueId ? 'Update Row' : 'Add to List'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live New Balance Preview Strip + Supplier / New Batch Option */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-100 text-[11px]">
+          <div className="flex flex-wrap items-center gap-4">
+            {mode === 'existing' && (
+              <label className="inline-flex items-center gap-1.5 font-bold text-[#132A24]">
+                <input
+                  type="checkbox"
+                  checked={createNewBatch}
+                  onChange={(e) => setCreateNewBatch(e.target.checked)}
+                  className="rounded border-gray-300"
+                />
+                <span>Create New Batch on Save</span>
+              </label>
+            )}
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-gray-500">Supplier:</span>
+              <select
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                className="px-2.5 py-1 rounded-lg border border-gray-200 bg-[#F5F7F6] text-[11px] font-semibold"
+              >
+                <option value="">Default Supplier</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 font-mono">
+            <span className="text-gray-500">
+              Projected Balance:{' '}
+              <strong className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                {projectedBalance}
+              </strong>
+            </span>
+            <span className="text-gray-500">
+              Closing Value:{' '}
+              <strong className="text-[#132A24]">
+                {currency}
+                {projectedClosingVal.toFixed(2)}
+              </strong>
+            </span>
+          </div>
+        </div>
       </div>
 
-      {/* DESKTOP / TABLET EXCEL-COLUMN ENTRY TABLE */}
-      <div className="hidden md:block bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* CARD 2: STOCK ENTRY LIST + TOTALS + SAVE */}
+      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#132A24] text-[#D9F378] flex items-center justify-center">
+              <FileText className="w-4 h-4" />
+            </div>
+            <h2 className="text-sm sm:text-base font-extrabold text-[#132A24]">
+              Stock Entry List
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#F5F7F6] border border-gray-200 text-[11px] font-bold text-[#132A24]">
+              {entryList.length} Item{entryList.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <span className="text-[11px] text-gray-400">
+            Excel Columns: MONTH • RECEIVED • AMOUNT • MRP • FREE • USED • BILL • SELL • BALANCE • AMOUNT
+          </span>
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F5F7F6] border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-500">
-                <th className="py-3 px-3 min-w-[275px]">CATEGORY &amp; MEDICINE</th>
-                <th className="py-3 px-2 min-w-[140px]">DATE / MONTH</th>
-                <th className="py-3 px-2 w-20 text-right">RECEIVED</th>
-                <th className="py-3 px-2 w-24 text-right">AMOUNT (₹)</th>
-                <th className="py-3 px-2 w-24 text-right">MRP (₹)</th>
-                <th className="py-3 px-2 w-16 text-right">FREE</th>
-                <th className="py-3 px-2 w-20 text-right">USED</th>
-                <th className="py-3 px-2 w-24 text-right">BILL (₹)</th>
-                <th className="py-3 px-2 w-24 text-right">SELL (₹)</th>
-                <th className="py-3 px-2 w-20 text-right">BALANCE</th>
-                <th className="py-3 px-2 w-24 text-right">AMOUNT (₹)</th>
-                <th className="py-3 px-2 w-20 text-center">ACTION</th>
+                <th className="py-3 px-4">#</th>
+                <th className="py-3 px-3">MEDICINE</th>
+                <th className="py-3 px-2">MONTH</th>
+                <th className="py-3 px-2 text-right">RECEIVED</th>
+                <th className="py-3 px-2 text-right">AMOUNT ({currency})</th>
+                <th className="py-3 px-2 text-right">MRP ({currency})</th>
+                <th className="py-3 px-2 text-right">FREE</th>
+                <th className="py-3 px-2 text-right">USED</th>
+                <th className="py-3 px-2 text-right">BILL ({currency})</th>
+                <th className="py-3 px-2 text-right">SELL ({currency})</th>
+                <th className="py-3 px-2 text-center">BALANCE</th>
+                <th className="py-3 px-3 text-right">AMOUNT ({currency})</th>
+                <th className="py-3 px-3 text-center">ACTION</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {rows.map((r) => {
-                const m = computeRowMetrics(r);
-                return (
-                  <React.Fragment key={r.rowId}>
-                    <tr className="hover:bg-[#F5F7F6]/40 align-top">
-                      {/* MEDICINE: Category -> Medicine Drop Box (or Type New) */}
-                      <td className="py-2.5 px-3 space-y-1.5">
-                        <div className="flex items-center justify-between gap-1.5">
-                          {r.mode === 'existing' ? (
-                            <span className="text-[10px] font-mono text-gray-500">
-                              {m.med ? (
-                                <>Cur Bal: <strong>{m.prevBal}</strong></>
-                              ) : (
-                                'Pick Category -> Medicine'
-                              )}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-[#D9F378] text-[#132A24] text-[10px] font-extrabold">
-                              Typing New Item
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (r.mode === 'new') {
-                                const fallbackMed =
-                                  medicines.find((x) =>
-                                    r.rowCategory === 'ALL' ? true : x.category === r.rowCategory
-                                  ) || medicines[0];
-                                handleSelectMedicine(r.rowId, fallbackMed?.id || '');
-                              } else {
-                                handleSelectMedicine(r.rowId, '__NEW__');
-                              }
-                            }}
-                            className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-[#132A24] text-[10px] font-extrabold"
-                          >
-                            {r.mode === 'new' ? '← Select Drop Box' : '+ New Medicine'}
-                          </button>
-                        </div>
-
-                        {/* Step 1: Category Drop Box */}
-                        <select
-                          value={r.mode === 'new' ? r.newCategory : r.rowCategory}
-                          onChange={(e) => handleRowCategoryChange(r.rowId, e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-[#F5F7F6] text-[11px] font-bold text-[#132A24]"
-                          aria-label="Row category"
-                        >
-                          {r.mode === 'existing' ? (
-                            categories.map((c) => (
-                              <option key={c} value={c}>
-                                {c === 'ALL' ? 'Category: All Categories' : `Category: ${c}`}
-                              </option>
-                            ))
-                          ) : (
-                            CATEGORIES.map((c) => (
-                              <option key={c} value={c}>
-                                Category: {c}
-                              </option>
-                            ))
-                          )}
-                        </select>
-
-                        {/* Step 2: Medicine Drop Box or Type New Name */}
-                        {r.mode === 'existing' ? (
-                          <select
-                            value={r.medicineId}
-                            onChange={(e) => handleSelectMedicine(r.rowId, e.target.value)}
-                            className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
-                            aria-label="Select medicine"
-                          >
-                            {(r.rowCategory === 'ALL'
-                              ? groupedMedicines
-                              : [[r.rowCategory, medicines.filter((x) => x.category === r.rowCategory)]] as Array<[string, Medicine[]]>
-                            ).map(([cat, list]) => (
-                              <optgroup key={cat} label={`${cat} (${list.length})`}>
-                                {list.map((med) => (
-                                  <option key={med.id} value={med.id}>
-                                    {med.name} (Bal: {med.total_stock || 0})
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                            <option value="__NEW__">+ Add New Medicine (Type Name)...</option>
-                          </select>
-                        ) : (
-                          <div className="space-y-1.5">
-                            <input
-                              type="text"
-                              value={r.newName}
-                              onChange={(e) => updateRow(r.rowId, { newName: e.target.value })}
-                              placeholder="Type new medicine name (e.g. INJ. MONOCEF 1G)"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-bold"
-                            />
-                            <input
-                              type="text"
-                              value={r.newStrength}
-                              onChange={(e) => updateRow(r.rowId, { newStrength: e.target.value })}
-                              placeholder="Strength (e.g. 500MG, 10ML)"
-                              className="w-full px-2.5 py-1 rounded-lg border border-gray-200 text-[11px]"
-                            />
-                          </div>
+              {entryList.length === 0 ? (
+                <tr>
+                  <td colSpan={13} className="py-10 text-center text-xs text-gray-400">
+                    No items in list yet. Select a Category &amp; Medicine above and click{' '}
+                    <strong>+ Add to List</strong>.
+                  </td>
+                </tr>
+              ) : (
+                entryList.map((q, idx) => (
+                  <tr key={q.queueId} className="hover:bg-[#F5F7F6]/60">
+                    <td className="py-3 px-4 font-mono text-gray-500 font-bold">{idx + 1}</td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-[#132A24]">{q.medicineName}</span>
+                        {q.mode === 'new' && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#D9F378] text-[#132A24] text-[9px] font-black">
+                            NEW
+                          </span>
                         )}
-                      </td>
-
-                      {/* MONTH / DATE */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="date"
-                          value={r.entryDate}
-                          onChange={(e) => updateRow(r.rowId, { entryDate: e.target.value })}
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-xs font-mono"
-                        />
-                        <div className="text-[10px] font-bold text-gray-400 mt-1">
-                          {monthLabelFromDate(r.entryDate)}
-                        </div>
-                      </td>
-
-                      {/* RECEIVED */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          value={r.received}
-                          onChange={(e) => updateRow(r.rowId, { received: e.target.value })}
-                          placeholder="0"
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-right font-mono font-bold text-emerald-700"
-                        />
-                      </td>
-
-                      {/* AMOUNT (Dealer Cost) */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={r.unitCost}
-                          onChange={(e) => updateRow(r.rowId, { unitCost: e.target.value })}
-                          placeholder="0.00"
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-right font-mono"
-                        />
-                      </td>
-
-                      {/* MRP */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={r.mrp}
-                          onChange={(e) => updateRow(r.rowId, { mrp: e.target.value })}
-                          placeholder="0.00"
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-right font-mono"
-                        />
-                      </td>
-
-                      {/* FREE */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          value={r.free}
-                          onChange={(e) => updateRow(r.rowId, { free: e.target.value })}
-                          placeholder="0"
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-right font-mono"
-                        />
-                      </td>
-
-                      {/* USED */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          value={r.used}
-                          onChange={(e) => updateRow(r.rowId, { used: e.target.value })}
-                          placeholder="0"
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 text-right font-mono font-bold text-rose-700"
-                        />
-                      </td>
-
-                      {/* BILL */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={r.billOverride}
-                          onChange={(e) => updateRow(r.rowId, { billOverride: e.target.value })}
-                          placeholder={m.bill.toFixed(2)}
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] text-right font-mono"
-                        />
-                      </td>
-
-                      {/* SELL */}
-                      <td className="py-2.5 px-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={r.sellOverride}
-                          onChange={(e) => updateRow(r.rowId, { sellOverride: e.target.value })}
-                          placeholder={m.sell.toFixed(2)}
-                          className="w-full px-2 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] text-right font-mono"
-                        />
-                      </td>
-
-                      {/* BALANCE */}
-                      <td className="py-2.5 px-2 text-right font-mono font-black text-[#132A24] pt-4">
-                        {m.balance}
-                      </td>
-
-                      {/* CLOSING AMOUNT */}
-                      <td className="py-2.5 px-2 text-right font-mono font-black text-[#132A24] pt-4">
-                        {currency}{m.closingAmount.toFixed(0)}
-                      </td>
-
-                      {/* ACTIONS */}
-                      <td className="py-2.5 px-2 text-center pt-3">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => updateRow(r.rowId, { showAdvanced: !r.showAdvanced })}
-                            title="Batch & Invoice Details"
-                            className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:text-[#132A24]"
-                          >
-                            {r.showAdvanced ? (
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveRow(r.rowId)}
-                            disabled={rows.length <= 1}
-                            title="Remove row"
-                            className="p-1.5 rounded-lg border border-gray-200 text-gray-400 hover:text-rose-600 disabled:opacity-40"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-
-                    {/* Optional Batch / Supplier / Note Row */}
-                    {r.showAdvanced && (
-                      <tr className="bg-[#F5F7F6]/70">
-                        <td colSpan={12} className="px-4 py-3">
-                          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 items-center text-xs">
-                            {r.mode === 'existing' && (
-                              <label className="inline-flex items-center gap-2 font-bold text-[#132A24]">
-                                <input
-                                  type="checkbox"
-                                  checked={r.createNewBatch}
-                                  onChange={(e) =>
-                                    updateRow(r.rowId, { createNewBatch: e.target.checked })
-                                  }
-                                  className="rounded border-gray-300"
-                                />
-                                <span>Create New Batch?</span>
-                              </label>
-                            )}
-                            <div>
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">
-                                Batch No.
-                              </span>
-                              <input
-                                type="text"
-                                value={r.batchNumber}
-                                onChange={(e) => updateRow(r.rowId, { batchNumber: e.target.value })}
-                                placeholder="Auto or enter batch #"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white font-mono text-xs"
-                              />
-                            </div>
-                            <div>
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">
-                                Expiry Date
-                              </span>
-                              <input
-                                type="date"
-                                value={r.expiryDate}
-                                onChange={(e) => updateRow(r.rowId, { expiryDate: e.target.value })}
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white font-mono text-xs"
-                              />
-                            </div>
-                            <div>
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">
-                                Supplier
-                              </span>
-                              <select
-                                value={r.supplierId}
-                                onChange={(e) => updateRow(r.rowId, { supplierId: e.target.value })}
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-xs"
-                              >
-                                <option value="">Default Supplier</option>
-                                {suppliers.map((s) => (
-                                  <option key={s.id} value={s.id}>
-                                    {s.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div>
-                              <span className="text-[10px] font-bold text-gray-500 block mb-0.5">
-                                Invoice # / Reason
-                              </span>
-                              <input
-                                type="text"
-                                value={r.notes}
-                                onChange={(e) => updateRow(r.rowId, { notes: e.target.value })}
-                                placeholder="e.g. Inv #4412 from Sun Pharma"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-xs"
-                              />
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
+                      </div>
+                      <p className="text-[10px] text-gray-400 mt-0.5">
+                        {q.category} &nbsp;|&nbsp; Batch: {q.batchNumber} &nbsp;|&nbsp; Exp:{' '}
+                        {q.expiryDate}
+                      </p>
+                    </td>
+                    <td className="py-3 px-2 text-[11px] font-semibold text-gray-600">
+                      {monthLabelFromDate(q.entryDate)}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono font-bold text-[#132A24]">
+                      {q.received || '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono">
+                      {q.unitCost ? q.unitCost.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono">
+                      {q.mrp ? q.mrp.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono">{q.free || '—'}</td>
+                    <td className="py-3 px-2 text-right font-mono text-rose-700 font-bold">
+                      {q.used || '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono">
+                      {q.billAmount ? q.billAmount.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono">
+                      {q.sellAmount ? q.sellAmount.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-3 px-2 text-center">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-black text-[11px]">
+                        {q.newBalance}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-[#132A24]">
+                      {q.closingAmount.toFixed(2)}
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleEditQueuedItem(q)}
+                          className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:text-[#132A24]"
+                          title="Edit row"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveQueuedItem(q.queueId)}
+                          className="p-1.5 rounded-lg border border-gray-200 text-rose-500 hover:bg-rose-50"
+                          title="Remove row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
-            <tfoot>
-              <tr className="bg-[#132A24] text-white font-black text-xs">
-                <td className="py-3 px-3" colSpan={2}>
-                  TOTAL ({rows.length} ROW{rows.length > 1 ? 'S' : ''})
-                </td>
-                <td className="py-3 px-2 text-right font-mono text-[#D9F378]">{totals.rec}</td>
-                <td className="py-3 px-2" />
-                <td className="py-3 px-2" />
-                <td className="py-3 px-2 text-right font-mono">{totals.free}</td>
-                <td className="py-3 px-2 text-right font-mono text-rose-300">{totals.used}</td>
-                <td className="py-3 px-2 text-right font-mono">{currency}{totals.bill.toFixed(0)}</td>
-                <td className="py-3 px-2 text-right font-mono">{currency}{totals.sell.toFixed(0)}</td>
-                <td className="py-3 px-2 text-right font-mono">{totals.balance}</td>
-                <td className="py-3 px-2 text-right font-mono text-[#D9F378]">
-                  {currency}{totals.closingAmount.toFixed(0)}
-                </td>
-                <td className="py-3 px-2" />
-              </tr>
-            </tfoot>
           </table>
         </div>
-      </div>
 
-      {/* MOBILE EXCEL-COLUMN ENTRY CARDS */}
-      <div className="md:hidden space-y-3">
-        {rows.map((r, idx) => {
-          const m = computeRowMetrics(r);
-          return (
-            <div
-              key={r.rowId}
-              className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-full bg-[#132A24] text-[#D9F378] text-[10px] font-black">
-                    ROW {idx + 1}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateRow(r.rowId, {
-                        mode: r.mode === 'existing' ? 'new' : 'existing',
-                      })
-                    }
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      r.mode === 'new'
-                        ? 'bg-[#D9F378] text-[#132A24]'
-                        : 'bg-[#F5F7F6] text-gray-700'
-                    }`}
-                  >
-                    {r.mode === 'new' ? 'New Medicine' : 'Existing Medicine'}
-                  </button>
-                </div>
-                {rows.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveRow(r.rowId)}
-                    className="p-1 text-rose-500"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              {/* Mobile: Category -> Medicine Drop Box (or Type New) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black text-gray-500 uppercase">
-                    CATEGORY &amp; MEDICINE
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (r.mode === 'new') {
-                        const fallbackMed =
-                          medicines.find((x) =>
-                            r.rowCategory === 'ALL' ? true : x.category === r.rowCategory
-                          ) || medicines[0];
-                        handleSelectMedicine(r.rowId, fallbackMed?.id || '');
-                      } else {
-                        handleSelectMedicine(r.rowId, '__NEW__');
-                      }
-                    }}
-                    className="px-2.5 py-0.5 rounded-full bg-[#F5F7F6] text-[10px] font-extrabold text-[#132A24]"
-                  >
-                    {r.mode === 'new' ? '← Select Drop Box' : '+ Type New Medicine'}
-                  </button>
-                </div>
-
-                <select
-                  value={r.mode === 'new' ? r.newCategory : r.rowCategory}
-                  onChange={(e) => handleRowCategoryChange(r.rowId, e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-bold text-[#132A24]"
-                >
-                  {r.mode === 'existing' ? (
-                    categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c === 'ALL' ? 'Category: All Categories' : `Category: ${c}`}
-                      </option>
-                    ))
-                  ) : (
-                    CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        Category: {c}
-                      </option>
-                    ))
-                  )}
-                </select>
-
-                {r.mode === 'existing' ? (
-                  <select
-                    value={r.medicineId}
-                    onChange={(e) => handleSelectMedicine(r.rowId, e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
-                  >
-                    {(r.rowCategory === 'ALL'
-                      ? groupedMedicines
-                      : [[r.rowCategory, medicines.filter((x) => x.category === r.rowCategory)]] as Array<[string, Medicine[]]>
-                    ).map(([cat, list]) => (
-                      <optgroup key={cat} label={`${cat} (${list.length})`}>
-                        {list.map((med) => (
-                          <option key={med.id} value={med.id}>
-                            {med.name} (Bal: {med.total_stock || 0})
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                    <option value="__NEW__">+ Add New Medicine (Type Name)...</option>
-                  </select>
-                ) : (
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      value={r.newName}
-                      onChange={(e) => updateRow(r.rowId, { newName: e.target.value })}
-                      placeholder="Type New Medicine Name"
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
-                    />
-                    <input
-                      type="text"
-                      value={r.newStrength}
-                      onChange={(e) => updateRow(r.rowId, { newStrength: e.target.value })}
-                      placeholder="Strength (e.g. 500MG, 10ML)"
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs"
-                    />
+        {/* Mobile Queued Cards */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {entryList.length === 0 ? (
+            <div className="p-8 text-center text-xs text-gray-400">
+              No items in list yet. Fill Step 1 &amp; 2 above and tap <strong>+ Add to List</strong>.
+            </div>
+          ) : (
+            entryList.map((q, idx) => (
+              <div key={q.queueId} className="p-4 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-extrabold text-[#132A24]">
+                      #{idx + 1} {q.medicineName}
+                    </p>
+                    <p className="text-[10px] text-gray-400">
+                      {q.category} • {monthLabelFromDate(q.entryDate)} • Batch: {q.batchNumber}
+                    </p>
                   </div>
-                )}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleEditQueuedItem(q)}
+                      className="p-1.5 rounded-lg border border-gray-200 text-gray-600"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveQueuedItem(q.queueId)}
+                      className="p-1.5 rounded-lg border border-gray-200 text-rose-500"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-2 bg-[#F5F7F6] p-2.5 rounded-xl text-[11px] font-mono">
+                  <div>
+                    <span className="block text-[9px] text-gray-400">REC</span>
+                    <strong>{q.received}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">FREE</span>
+                    <strong>{q.free}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">USED</span>
+                    <strong className="text-rose-700">{q.used}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">BAL</span>
+                    <strong className="text-emerald-700">{q.newBalance}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">COST</span>
+                    <span>{q.unitCost.toFixed(2)}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">MRP</span>
+                    <span>{q.mrp.toFixed(2)}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">BILL</span>
+                    <span>{q.billAmount.toFixed(0)}</span>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-gray-400">AMOUNT</span>
+                    <strong>{q.closingAmount.toFixed(0)}</strong>
+                  </div>
+                </div>
               </div>
+            ))
+          )}
+        </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">MONTH / DATE</label>
-                  <input
-                    type="date"
-                    value={r.entryDate}
-                    onChange={(e) => updateRow(r.rowId, { entryDate: e.target.value })}
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">RECEIVED</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={r.received}
-                    onChange={(e) => updateRow(r.rowId, { received: e.target.value })}
-                    placeholder="0"
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono font-bold text-emerald-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">AMOUNT (Cost ₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={r.unitCost}
-                    onChange={(e) => updateRow(r.rowId, { unitCost: e.target.value })}
-                    placeholder="0.00"
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">MRP (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={r.mrp}
-                    onChange={(e) => updateRow(r.rowId, { mrp: e.target.value })}
-                    placeholder="0.00"
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">FREE</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={r.free}
-                    onChange={(e) => updateRow(r.rowId, { free: e.target.value })}
-                    placeholder="0"
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">USED</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={r.used}
-                    onChange={(e) => updateRow(r.rowId, { used: e.target.value })}
-                    placeholder="0"
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 font-mono font-bold text-rose-700"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">BILL (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={r.billOverride}
-                    onChange={(e) => updateRow(r.rowId, { billOverride: e.target.value })}
-                    placeholder={m.bill.toFixed(2)}
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">SELL (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={r.sellOverride}
-                    onChange={(e) => updateRow(r.rowId, { sellOverride: e.target.value })}
-                    placeholder={m.sell.toFixed(2)}
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] font-mono"
-                  />
-                </div>
+        {/* Footer: Remarks + Summary Box + Cancel / Save as Draft / Save Stock Entry */}
+        <div className="p-4 sm:p-5 border-t border-gray-100 space-y-4 bg-[#FAFBFA]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="lg:col-span-6 flex flex-col">
+              <label className="text-[11px] font-extrabold text-[#132A24] mb-1.5">Remarks</label>
+              <textarea
+                rows={2}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="Enter remarks / supplier invoice # (optional)..."
+                className="flex-1 w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs text-[#132A24] focus:outline-hidden focus:ring-2 focus:ring-[#D9F378]"
+              />
+            </div>
+
+            <div className="lg:col-span-6 rounded-2xl bg-[#F5F7F6] border border-gray-200/80 grid grid-cols-3 divide-x divide-gray-200/80">
+              <div className="p-3 sm:p-4 text-center flex flex-col justify-center">
+                <span className="text-[11px] font-bold text-gray-500">Total Received</span>
+                <span className="text-lg sm:text-xl font-black font-mono text-[#132A24] mt-0.5">
+                  {listTotals.received}
+                </span>
               </div>
+              <div className="p-3 sm:p-4 text-center flex flex-col justify-center">
+                <span className="text-[11px] font-bold text-gray-500">Total Free</span>
+                <span className="text-lg sm:text-xl font-black font-mono text-[#132A24] mt-0.5">
+                  {listTotals.free}
+                </span>
+              </div>
+              <div className="p-3 sm:p-4 text-center flex flex-col justify-center">
+                <span className="text-[11px] font-bold text-gray-500">Total Bill Amount</span>
+                <span className="text-lg sm:text-xl font-black font-mono text-[#132A24] mt-0.5">
+                  {currency}
+                  {listTotals.bill.toLocaleString('en-IN', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-gray-200/70">
+            <button
+              type="button"
+              onClick={handleCancelList}
+              className="px-5 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-extrabold text-gray-700 transition"
+            >
+              Cancel / Clear
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSaveAsDraft}
+                disabled={entryList.length === 0}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-extrabold text-[#132A24] inline-flex items-center gap-1.5 disabled:opacity-50 transition"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Save as Draft</span>
+              </button>
 
               <button
                 type="button"
-                onClick={() => updateRow(r.rowId, { showAdvanced: !r.showAdvanced })}
-                className="w-full py-1.5 px-3 rounded-xl bg-[#F5F7F6] text-[11px] font-bold text-[#132A24] flex items-center justify-between"
+                onClick={handleSaveStockEntry}
+                disabled={saving || entryList.length === 0}
+                className="px-5 py-2.5 rounded-xl bg-[#132A24] hover:bg-[#1D3E37] text-[#D9F378] text-xs font-black inline-flex items-center gap-2 shadow-sm disabled:opacity-50 transition"
               >
-                <span>Batch, Expiry, Supplier &amp; Invoice Details</span>
-                {r.showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {saving ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>{saving ? 'Saving to Supabase...' : 'Save Stock Entry'}</span>
               </button>
-
-              {r.showAdvanced && (
-                <div className="space-y-2 p-3 rounded-xl bg-[#F5F7F6] text-xs">
-                  {r.mode === 'existing' && (
-                    <label className="inline-flex items-center gap-2 font-bold text-[#132A24]">
-                      <input
-                        type="checkbox"
-                        checked={r.createNewBatch}
-                        onChange={(e) => updateRow(r.rowId, { createNewBatch: e.target.checked })}
-                        className="rounded border-gray-300"
-                      />
-                      <span>Create New Batch?</span>
-                    </label>
-                  )}
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={r.batchNumber}
-                      onChange={(e) => updateRow(r.rowId, { batchNumber: e.target.value })}
-                      placeholder="Batch #"
-                      className="px-2.5 py-2 rounded-lg border border-gray-200 bg-white font-mono"
-                    />
-                    <input
-                      type="date"
-                      value={r.expiryDate}
-                      onChange={(e) => updateRow(r.rowId, { expiryDate: e.target.value })}
-                      className="px-2.5 py-2 rounded-lg border border-gray-200 bg-white font-mono"
-                    />
-                  </div>
-                  <select
-                    value={r.supplierId}
-                    onChange={(e) => updateRow(r.rowId, { supplierId: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg border border-gray-200 bg-white"
-                  >
-                    <option value="">Default Supplier</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={r.notes}
-                    onChange={(e) => updateRow(r.rowId, { notes: e.target.value })}
-                    placeholder="Invoice # / Reason"
-                    className="w-full px-2.5 py-2 rounded-lg border border-gray-200 bg-white"
-                  />
-                </div>
-              )}
-
-              <div className="rounded-xl bg-[#132A24] text-white px-3.5 py-2.5 flex items-center justify-between text-xs font-bold">
-                <span>BALANCE: <strong className="text-[#D9F378] font-mono">{m.balance}</strong></span>
-                <span>AMOUNT: <strong className="text-[#D9F378] font-mono">{currency}{m.closingAmount.toFixed(0)}</strong></span>
-              </div>
             </div>
-          );
-        })}
-      </div>
-
-      {/* Recent Saved Stock Movements Feed */}
-      <div className="bg-white rounded-2xl border border-gray-200/70 p-4 sm:p-5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-extrabold text-[#132A24]">Recent Live Stock Entries</h2>
-            <p className="text-[11px] text-gray-400">Latest movements synced from Stock Entry, Inventory, and Counter POS</p>
           </div>
-          <Link href="/audit" className="text-xs font-bold text-[#132A24] hover:underline">
-            Full Register →
-          </Link>
-        </div>
-
-        <div className="divide-y divide-gray-100">
-          {recentMovements.slice(0, 6).map((mv) => (
-            <div key={mv.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-              <div className="min-w-0">
-                <p className="font-bold text-[#132A24] truncate">{mv.medicine_name || 'Medicine'}</p>
-                <p className="text-[11px] text-gray-400 truncate">
-                  {mv.created_at?.slice(0, 10)} • {mv.reason || mv.movement_type}
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <span
-                  className={`font-mono font-black ${
-                    mv.quantity_change >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                  }`}
-                >
-                  {mv.quantity_change >= 0 ? `+${mv.quantity_change}` : mv.quantity_change}
-                </span>
-                <p className="text-[10px] font-mono text-gray-400">Bal: {mv.balance_after}</p>
-              </div>
-            </div>
-          ))}
         </div>
       </div>
+
+      {/* Recent Live Saved Movements */}
+      {recentMovements.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-200/70 p-4 sm:p-5 shadow-2xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-[#132A24] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-emerald-700" />
+              Recent Live Movements in Supabase
+            </span>
+            <Link href="/audit" className="text-xs font-bold text-[#132A24] hover:underline">
+              Open Register →
+            </Link>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {recentMovements.map((mv) => (
+              <div key={mv.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-[#132A24] truncate">{mv.medicine_name || 'Medicine'}</p>
+                  <p className="text-[11px] text-gray-400 truncate">
+                    {mv.created_at?.slice(0, 10)} • {mv.reason || mv.movement_type}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span
+                    className={`font-mono font-black ${
+                      mv.quantity_change >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {mv.quantity_change >= 0 ? `+${mv.quantity_change}` : mv.quantity_change}
+                  </span>
+                  <p className="text-[10px] font-mono text-gray-400">Bal: {mv.balance_after}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

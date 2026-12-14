@@ -30,48 +30,82 @@ input:-webkit-autofill:focus {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-/* Dark theme workspace overrides toggled via Settings -> Light / Dark */
+/* ============================================================================
+   STUDIO DARK THEME WORKSPACE (toggled via Settings or Top Header Sun/Moon)
+   ============================================================================ */
 html.dark {
   color-scheme: dark;
-  --background: #0b1512;
+  --background: #090e0c;
   --foreground: #edf4f0;
 }
 
 html.dark body {
-  background-color: #0b1512 !important;
+  background-color: #090e0c !important;
   color: #edf4f0 !important;
 }
 
+/* Login outer backdrop in dark mode */
+html.dark .from-\[\#DCE8E1\] {
+  background: radial-gradient(circle at top left, #12241e, #090e0c 60%) !important;
+}
+
+/* Layer 0: Main workspace canvas */
+html.dark .min-h-screen.bg-\[\#F5F7F6\] {
+  background-color: #090e0c !important;
+}
+
+/* Sidebar contrast on dark canvas */
+html.dark aside .bg-\[\#132A24\],
+html.dark aside.bg-\[\#132A24\] {
+  background-color: #0d1a16 !important;
+  border: 1px solid #1d312b !important;
+}
+
+/* Layer 1: Elevated cards, modals, drawers, and frosted header */
+html.dark .bg-white,
+html.dark .bg-white\/85,
+html.dark .bg-white\/80 {
+  background-color: #111b18 !important;
+  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.45);
+}
+
+html.dark header.bg-white\/85 {
+  background-color: rgba(17, 27, 24, 0.88) !important;
+  border-color: #1e302a !important;
+}
+
+/* Layer 2: Recessed surfaces, tracks, table headers & neutral pills */
 html.dark .bg-\[\#F5F7F6\],
+html.dark .bg-\[\#F3F5F4\],
 html.dark .bg-\[\#FAFBFA\],
 html.dark .bg-gray-50,
 html.dark .bg-gray-50\/50,
 html.dark .bg-gray-50\/40,
 html.dark .bg-gray-100 {
-  background-color: #132620 !important;
-}
-
-html.dark .bg-white,
-html.dark .bg-white\/85,
-html.dark .bg-white\/80 {
-  background-color: #10201b !important;
+  background-color: #172520 !important;
 }
 
 html.dark .hover\:bg-gray-50:hover,
 html.dark .hover\:bg-gray-50\/60:hover,
 html.dark .hover\:bg-gray-200\/70:hover,
-html.dark .hover\:bg-gray-100:hover {
-  background-color: #183029 !important;
+html.dark .hover\:bg-gray-100:hover,
+html.dark .hover\:bg-\[\#F5F7F6\]\/60:hover,
+html.dark .hover\:bg-\[\#F5F7F6\]\/40:hover {
+  background-color: #1d2f29 !important;
 }
 
+/* Hairline dark borders & dividers */
 html.dark .border-gray-200,
 html.dark .border-gray-200\/70,
 html.dark .border-gray-200\/80,
+html.dark .border-gray-200\/60,
 html.dark .border-gray-100,
+html.dark .border-white\/80,
 html.dark .divide-gray-100 > :not(:last-child) {
-  border-color: #1f3931 !important;
+  border-color: #21362f !important;
 }
 
+/* Crisp readable typography */
 html.dark .text-\[\#132A24\],
 html.dark .text-gray-900,
 html.dark .text-gray-800 {
@@ -80,41 +114,124 @@ html.dark .text-gray-800 {
 
 html.dark .text-gray-700,
 html.dark .text-gray-600 {
-  color: #b5c7c1 !important;
+  color: #b4c8c0 !important;
 }
 
 html.dark .text-gray-500,
 html.dark .text-gray-400 {
-  color: #86a39a !important;
+  color: #7f9c92 !important;
 }
 
-/* Preserve dark text readability inside bright lime pills & light status badges */
-html.dark .bg-\[\#D9F378\],
-html.dark .bg-\[\#D9F378\] *,
-html.dark .bg-\[\#D9F378\]\/40,
-html.dark .bg-\[\#D9F378\]\/40 *,
+/* Luminous accent numbers on dark surfaces */
+html.dark .text-emerald-700,
+html.dark .text-emerald-800 {
+  color: #4ade80 !important;
+}
+html.dark .text-teal-700 {
+  color: #2dd4bf !important;
+}
+html.dark .text-amber-700,
+html.dark .text-amber-800 {
+  color: #fbbf24 !important;
+}
+html.dark .text-rose-600,
+html.dark .text-rose-700,
+html.dark .text-rose-800 {
+  color: #fb7185 !important;
+}
+html.dark .text-sky-700,
+html.dark .text-sky-800 {
+  color: #38bdf8 !important;
+}
+html.dark .text-purple-800 {
+  color: #c084fc !important;
+}
+
+/* Translucent dark-glass semantic pills & alert banners (no harsh white/pastel blocks) */
 html.dark .bg-emerald-50,
-html.dark .bg-emerald-100,
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.25) !important;
+  color: #6ee7b7 !important;
+}
 html.dark .bg-amber-50,
 html.dark .bg-amber-100,
+html.dark .bg-orange-100 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(251, 191, 36, 0.25) !important;
+  color: #fcd34d !important;
+}
 html.dark .bg-rose-50,
 html.dark .bg-rose-100,
-html.dark .bg-sky-50 {
-  color: #132a24 !important;
+html.dark .bg-red-50,
+html.dark .bg-red-100 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(251, 113, 133, 0.25) !important;
+  color: #fda4af !important;
+}
+html.dark .bg-sky-50,
+html.dark .bg-sky-100 {
+  background-color: rgba(14, 165, 233, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.25) !important;
+  color: #7dd3fc !important;
+}
+html.dark .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.14) !important;
+  border-color: rgba(192, 132, 252, 0.25) !important;
+  color: #d8b4fe !important;
 }
 
+/* Elevate interactive dark-forest buttons/tabs/badges on dark cards */
+html.dark main .bg-\[\#132A24\],
+html.dark header .bg-\[\#132A24\] {
+  background-color: #1b3a31 !important;
+  border: 1px solid #2c594c !important;
+  color: #edf4f0 !important;
+}
+
+html.dark main .bg-\[\#132A24\].text-\[\#D9F378\],
+html.dark main .bg-\[\#132A24\] .text-\[\#D9F378\] {
+  color: #d9f378 !important;
+}
+
+/* Always preserve dark readable text on bright Electric Lime pills & buttons */
+html.dark .bg-\[\#D9F378\],
+html.dark .bg-\[\#D9F378\] *,
+html.dark .bg-\[\#CBE961\],
+html.dark .bg-\[\#CBE961\] * {
+  color: #0b1512 !important;
+}
+
+html.dark .bg-\[\#D9F378\]\/40,
+html.dark .bg-\[\#D9F378\]\/50,
+html.dark .bg-\[\#D9F378\]\/25,
+html.dark .bg-\[\#D9F378\]\/15 {
+  background-color: rgba(217, 243, 120, 0.18) !important;
+  color: #d9f378 !important;
+}
+html.dark .bg-\[\#D9F378\]\/40 *,
+html.dark .bg-\[\#D9F378\]\/50 * {
+  color: #d9f378 !important;
+}
+
+/* Inputs, Selects & Textareas */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #162b25 !important;
+  background-color: #16241f !important;
   color: #edf4f0 !important;
-  border-color: #26473d !important;
+  border-color: #263d35 !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #6b877d !important;
 }
 
 html.dark input:-webkit-autofill,
 html.dark input:-webkit-autofill:hover,
 html.dark input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 1000px #162b25 inset !important;
+  -webkit-box-shadow: 0 0 0 1000px #16241f inset !important;
   -webkit-text-fill-color: #edf4f0 !important;
 }
 

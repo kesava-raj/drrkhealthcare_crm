@@ -31,8 +31,6 @@ import {
   Plus,
   CheckCircle2,
   FileSpreadsheet,
-  Sun,
-  Moon,
 } from 'lucide-react';
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
@@ -61,7 +59,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     isConfigured,
   } = useAuth();
 
-  const { settings, updateSetting } = usePharmacySettings();
+  const { settings } = usePharmacySettings();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
@@ -436,23 +434,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               />
             </form>
 
-            {/* Right Controls: Theme Toggle + Notification Bell + Profile/Role Pill */}
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-              {/* Quick Light / Dark Theme Toggle */}
-              <button
-                type="button"
-                onClick={() => updateSetting('theme', settings.theme === 'light' ? 'dark' : 'light')}
-                className="w-9 h-9 rounded-full bg-[#F5F7F6] hover:bg-gray-200/70 flex items-center justify-center text-[#132A24] transition"
-                aria-label="Toggle light and dark theme"
-                title={settings.theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-              >
-                {settings.theme === 'light' ? (
-                  <Moon className="w-4 h-4" />
-                ) : (
-                  <Sun className="w-4 h-4 text-[#D9F378]" />
-                )}
-              </button>
-
+            {/* Right Controls: Notification Bell + Profile/Role Pill */}
+            <div className="flex items-center gap-2.5 shrink-0">
               {/* Alerts Bell */}
               <div className="relative">
                 <button

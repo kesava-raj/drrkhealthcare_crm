@@ -49,13 +49,10 @@ export function loadPharmacySettings(): PharmacySettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
-    // Migrate old `appearance` field gracefully if present
-    const theme: ThemeMode =
-      parsed.theme === 'dark' || parsed.appearance === 'Forest Contrast' ? 'dark' : 'light';
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      theme,
+      theme: 'light',
     };
   } catch {
     return DEFAULT_SETTINGS;

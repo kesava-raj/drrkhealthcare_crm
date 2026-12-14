@@ -64,6 +64,7 @@ const MONTHS_UPPER = [
 interface EntryRow {
   rowId: string;
   mode: 'existing' | 'new';
+  rowCategory: string;
   medicineId: string;
   // For brand-new medicine
   newName: string;
@@ -102,12 +103,13 @@ function monthLabelFromDate(dateStr: string): string {
   return 'CURRENT';
 }
 
-function createEmptyRow(firstMed?: Medicine): EntryRow {
-  const firstBatch = firstMed?.batches?.[0];
+function createEmptyRow(firstMed?: Medicine, mode: 'existing' | 'new' = 'existing'): EntryRow {
+  const firstBatch = mode === 'existing' ? firstMed?.batches?.[0] : undefined;
   return {
     rowId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    mode: 'existing',
-    medicineId: firstMed?.id || '',
+    mode,
+    rowCategory: mode === 'existing' ? firstMed?.category || 'ALL' : 'Tablet',
+    medicineId: mode === 'existing' ? firstMed?.id || '' : '',
     newName: '',
     newCategory: 'Tablet',
     newStrength: '',
@@ -116,7 +118,7 @@ function createEmptyRow(firstMed?: Medicine): EntryRow {
     entryDate: new Date().toISOString().slice(0, 10),
     received: '',
     unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
-    mrp: firstMed?.mrp ? String(firstMed.mrp) : '',
+    mrp: mode === 'existing' && firstMed?.mrp ? String(firstMed.mrp) : '',
     free: '',
     used: '',
     billOverride: '',
@@ -250,10 +252,49 @@ export default function StockEntryPage() {
     setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
   };
 
+  const handleRowCategoryChange = (rowId: string, category: string) => {
+    const list =
+      category === 'ALL'
+        ? medicines
+        : medicines.filter((m) => m.category === category);
+    const first = list[0];
+    const firstBatch = first?.batches?.[0];
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.rowId !== rowId) return r;
+        if (r.mode === 'new') {
+          return {
+            ...r,
+            rowCategory: category,
+            newCategory: category === 'ALL' ? 'Tablet' : category,
+          };
+        }
+        return {
+          ...r,
+          rowCategory: category,
+          medicineId: first?.id || '',
+          unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
+          mrp: first?.mrp ? String(first.mrp) : firstBatch?.mrp ? String(firstBatch.mrp) : '',
+        };
+      })
+    );
+  };
+
   const handleSelectMedicine = (rowId: string, medId: string) => {
+    if (medId === '__NEW__') {
+      updateRow(rowId, {
+        mode: 'new',
+        medicineId: '',
+        unitCost: '',
+        mrp: '',
+      });
+      return;
+    }
     const med = medMap.get(medId);
     const firstBatch = med?.batches?.[0];
     updateRow(rowId, {
+      mode: 'existing',
+      rowCategory: med?.category || 'ALL',
       medicineId: medId,
       unitCost: firstBatch?.purchase_price ? String(firstBatch.purchase_price) : '',
       mrp: med?.mrp ? String(med.mrp) : firstBatch?.mrp ? String(firstBatch.mrp) : '',
@@ -523,8 +564,7 @@ export default function StockEntryPage() {
           <button
             type="button"
             onClick={() => {
-              const newRow = createEmptyRow(medicines[0]);
-              newRow.mode = 'new';
+              const newRow = createEmptyRow(undefined, 'new');
               newRow.showAdvanced = true;
               setRows((prev) => [...prev, newRow]);
             }}
@@ -556,7 +596,7 @@ export default function StockEntryPage() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#F5F7F6] border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-500">
-                <th className="py-3 px-3 min-w-[230px]">MEDICINE</th>
+                <th className="py-3 px-3 min-w-[275px]">CATEGORY &amp; MEDICINE</th>
                 <th className="py-3 px-2 min-w-[140px]">DATE / MONTH</th>
                 <th className="py-3 px-2 w-20 text-right">RECEIVED</th>
                 <th className="py-3 px-2 w-24 text-right">AMOUNT (₹)</th>
@@ -576,38 +616,75 @@ export default function StockEntryPage() {
                 return (
                   <React.Fragment key={r.rowId}>
                     <tr className="hover:bg-[#F5F7F6]/40 align-top">
-                      {/* MEDICINE */}
+                      {/* MEDICINE: Category -> Medicine Drop Box (or Type New) */}
                       <td className="py-2.5 px-3 space-y-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateRow(r.rowId, {
-                                mode: r.mode === 'existing' ? 'new' : 'existing',
-                              })
-                            }
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              r.mode === 'new'
-                                ? 'bg-[#D9F378] text-[#132A24]'
-                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                            }`}
-                          >
-                            {r.mode === 'new' ? 'New Item' : 'Existing'}
-                          </button>
-                          {m.med && (
+                        <div className="flex items-center justify-between gap-1.5">
+                          {r.mode === 'existing' ? (
                             <span className="text-[10px] font-mono text-gray-500">
-                              Cur Bal: <strong>{m.prevBal}</strong>
+                              {m.med ? (
+                                <>Cur Bal: <strong>{m.prevBal}</strong></>
+                              ) : (
+                                'Pick Category -> Medicine'
+                              )}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-[#D9F378] text-[#132A24] text-[10px] font-extrabold">
+                              Typing New Item
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (r.mode === 'new') {
+                                const fallbackMed =
+                                  medicines.find((x) =>
+                                    r.rowCategory === 'ALL' ? true : x.category === r.rowCategory
+                                  ) || medicines[0];
+                                handleSelectMedicine(r.rowId, fallbackMed?.id || '');
+                              } else {
+                                handleSelectMedicine(r.rowId, '__NEW__');
+                              }
+                            }}
+                            className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-[#132A24] text-[10px] font-extrabold"
+                          >
+                            {r.mode === 'new' ? '← Select Drop Box' : '+ New Medicine'}
+                          </button>
                         </div>
 
+                        {/* Step 1: Category Drop Box */}
+                        <select
+                          value={r.mode === 'new' ? r.newCategory : r.rowCategory}
+                          onChange={(e) => handleRowCategoryChange(r.rowId, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-[#F5F7F6] text-[11px] font-bold text-[#132A24]"
+                          aria-label="Row category"
+                        >
+                          {r.mode === 'existing' ? (
+                            categories.map((c) => (
+                              <option key={c} value={c}>
+                                {c === 'ALL' ? 'Category: All Categories' : `Category: ${c}`}
+                              </option>
+                            ))
+                          ) : (
+                            CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                Category: {c}
+                              </option>
+                            ))
+                          )}
+                        </select>
+
+                        {/* Step 2: Medicine Drop Box or Type New Name */}
                         {r.mode === 'existing' ? (
                           <select
                             value={r.medicineId}
                             onChange={(e) => handleSelectMedicine(r.rowId, e.target.value)}
                             className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
+                            aria-label="Select medicine"
                           >
-                            {groupedMedicines.map(([cat, list]) => (
+                            {(r.rowCategory === 'ALL'
+                              ? groupedMedicines
+                              : [[r.rowCategory, medicines.filter((x) => x.category === r.rowCategory)]] as Array<[string, Medicine[]]>
+                            ).map(([cat, list]) => (
                               <optgroup key={cat} label={`${cat} (${list.length})`}>
                                 {list.map((med) => (
                                   <option key={med.id} value={med.id}>
@@ -616,6 +693,7 @@ export default function StockEntryPage() {
                                 ))}
                               </optgroup>
                             ))}
+                            <option value="__NEW__">+ Add New Medicine (Type Name)...</option>
                           </select>
                         ) : (
                           <div className="space-y-1.5">
@@ -623,29 +701,16 @@ export default function StockEntryPage() {
                               type="text"
                               value={r.newName}
                               onChange={(e) => updateRow(r.rowId, { newName: e.target.value })}
-                              placeholder="New medicine name (e.g. INJ. MONOCEF 1G)"
+                              placeholder="Type new medicine name (e.g. INJ. MONOCEF 1G)"
                               className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-bold"
                             />
-                            <div className="grid grid-cols-2 gap-1">
-                              <select
-                                value={r.newCategory}
-                                onChange={(e) => updateRow(r.rowId, { newCategory: e.target.value })}
-                                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] bg-[#F5F7F6]"
-                              >
-                                {CATEGORIES.map((c) => (
-                                  <option key={c} value={c}>
-                                    {c}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="text"
-                                value={r.newStrength}
-                                onChange={(e) => updateRow(r.rowId, { newStrength: e.target.value })}
-                                placeholder="Strength (500MG)"
-                                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px]"
-                              />
-                            </div>
+                            <input
+                              type="text"
+                              value={r.newStrength}
+                              onChange={(e) => updateRow(r.rowId, { newStrength: e.target.value })}
+                              placeholder="Strength (e.g. 500MG, 10ML)"
+                              className="w-full px-2.5 py-1 rounded-lg border border-gray-200 text-[11px]"
+                            />
                           </div>
                         )}
                       </td>
@@ -931,16 +996,61 @@ export default function StockEntryPage() {
                 )}
               </div>
 
-              {/* Medicine + Date */}
-              {r.mode === 'existing' ? (
-                <div>
-                  <label className="text-[10px] font-black text-gray-500 uppercase">MEDICINE</label>
+              {/* Mobile: Category -> Medicine Drop Box (or Type New) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-black text-gray-500 uppercase">
+                    CATEGORY &amp; MEDICINE
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (r.mode === 'new') {
+                        const fallbackMed =
+                          medicines.find((x) =>
+                            r.rowCategory === 'ALL' ? true : x.category === r.rowCategory
+                          ) || medicines[0];
+                        handleSelectMedicine(r.rowId, fallbackMed?.id || '');
+                      } else {
+                        handleSelectMedicine(r.rowId, '__NEW__');
+                      }
+                    }}
+                    className="px-2.5 py-0.5 rounded-full bg-[#F5F7F6] text-[10px] font-extrabold text-[#132A24]"
+                  >
+                    {r.mode === 'new' ? '← Select Drop Box' : '+ Type New Medicine'}
+                  </button>
+                </div>
+
+                <select
+                  value={r.mode === 'new' ? r.newCategory : r.rowCategory}
+                  onChange={(e) => handleRowCategoryChange(r.rowId, e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-[#F5F7F6] text-xs font-bold text-[#132A24]"
+                >
+                  {r.mode === 'existing' ? (
+                    categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c === 'ALL' ? 'Category: All Categories' : `Category: ${c}`}
+                      </option>
+                    ))
+                  ) : (
+                    CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        Category: {c}
+                      </option>
+                    ))
+                  )}
+                </select>
+
+                {r.mode === 'existing' ? (
                   <select
                     value={r.medicineId}
                     onChange={(e) => handleSelectMedicine(r.rowId, e.target.value)}
-                    className="mt-1 w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-[#132A24]"
                   >
-                    {groupedMedicines.map(([cat, list]) => (
+                    {(r.rowCategory === 'ALL'
+                      ? groupedMedicines
+                      : [[r.rowCategory, medicines.filter((x) => x.category === r.rowCategory)]] as Array<[string, Medicine[]]>
+                    ).map(([cat, list]) => (
                       <optgroup key={cat} label={`${cat} (${list.length})`}>
                         {list.map((med) => (
                           <option key={med.id} value={med.id}>
@@ -949,39 +1059,27 @@ export default function StockEntryPage() {
                         ))}
                       </optgroup>
                     ))}
+                    <option value="__NEW__">+ Add New Medicine (Type Name)...</option>
                   </select>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={r.newName}
-                    onChange={(e) => updateRow(r.rowId, { newName: e.target.value })}
-                    placeholder="New Medicine Name"
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={r.newCategory}
-                      onChange={(e) => updateRow(r.rowId, { newCategory: e.target.value })}
-                      className="px-2.5 py-2 rounded-xl border border-gray-200 text-xs bg-[#F5F7F6]"
-                    >
-                      {CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                ) : (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={r.newName}
+                      onChange={(e) => updateRow(r.rowId, { newName: e.target.value })}
+                      placeholder="Type New Medicine Name"
+                      className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold"
+                    />
                     <input
                       type="text"
                       value={r.newStrength}
                       onChange={(e) => updateRow(r.rowId, { newStrength: e.target.value })}
-                      placeholder="Strength (e.g. 500MG)"
-                      className="px-2.5 py-2 rounded-xl border border-gray-200 text-xs"
+                      placeholder="Strength (e.g. 500MG, 10ML)"
+                      className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs"
                     />
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div>

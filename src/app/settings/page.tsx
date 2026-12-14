@@ -171,26 +171,6 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Language & Currency */}
-        <div className="p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-extrabold text-[#132A24]">Language &amp; Currency</h2>
-            <p className="text-xs text-gray-400">
-              Applied live across POS receipts and currency displays
-            </p>
-          </div>
-          <select
-            value={settings.language}
-            onChange={(e) =>
-              handleUpdate('language', e.target.value as 'English (INR ₹)' | 'English (USD $)')
-            }
-            className="px-3.5 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200 text-xs font-bold text-[#132A24]"
-          >
-            <option value="English (INR ₹)">English (INR ₹)</option>
-            <option value="English (USD $)">English (USD $)</option>
-          </select>
-        </div>
-
         {/* Pharmacy Name, Drug License & GSTIN */}
         <div className="p-5 flex flex-wrap items-center justify-between gap-4">
           <div>

@@ -11,7 +11,7 @@ const STORAGE_KEY_USERS = 'drrk_pharmacy_users';
 const STORAGE_KEY_MOVEMENTS = 'drrk_pharmacy_stock_movements';
 const STORAGE_KEY_SALES = 'drrk_pharmacy_sales';
 const STORAGE_KEY_DATASET_VERSION = 'drrk_dataset_version';
-const CURRENT_DATASET_VERSION = 'stock_register_2026_v4';
+const CURRENT_DATASET_VERSION = 'stock_register_2026_v5';
 
 function ensureCleanDatasetCache() {
   if (typeof window === 'undefined') return;

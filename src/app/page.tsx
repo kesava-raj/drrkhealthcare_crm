@@ -62,8 +62,9 @@ export default function OverviewPage() {
   const [registerEntries, setRegisterEntries] = useState<RegisterLedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [chartMetric, setChartMetric] = useState<'sell' | 'used'>('sell');
-  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(6); // September default or peak
+  const [chartMetric, setChartMetric] = useState<'sell' | 'bill' | 'cogs' | 'used'>('sell');
+  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(0); // March peak default
+  const [showMonthlyTable, setShowMonthlyTable] = useState<boolean>(true);
   const [selectedMedicineForDetail, setSelectedMedicineForDetail] = useState<Medicine | null>(null);
   const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
   const [selectedMedicineForEdit, setSelectedMedicineForEdit] = useState<Medicine | null>(null);
@@ -115,21 +116,27 @@ export default function OverviewPage() {
     let registerSellTotal = 0;
     let registerUsedTotal = 0;
     let registerBillTotal = 0;
+    let registerCogsTotal = 0;
     let registerReceivedTotal = 0;
     let registerFreeTotal = 0;
     const byMonth = MONTHS.map((mo) => ({
       ...mo,
       sell: 0,
+      bill: 0,
+      cogs: 0,
       used: 0,
       received: 0,
+      free: 0,
     }));
 
     const medSellMap = new Map<string, { sell: number; used: number }>();
 
     for (const r of registerEntries) {
+      const rowCogs = (r.used || 0) * (r.unit_cost || 0);
       registerSellTotal += r.sell_amount || 0;
       registerUsedTotal += r.used || 0;
       registerBillTotal += r.bill_amount || 0;
+      registerCogsTotal += rowCogs;
       registerReceivedTotal += r.received || 0;
       registerFreeTotal += r.free || 0;
 
@@ -137,8 +144,11 @@ export default function OverviewPage() {
       const bucket = byMonth.find((b) => b.key === moKey);
       if (bucket) {
         bucket.sell += r.sell_amount || 0;
+        bucket.bill += r.bill_amount || 0;
+        bucket.cogs += rowCogs;
         bucket.used += r.used || 0;
-        bucket.received += (r.received || 0) + (r.free || 0);
+        bucket.received += r.received || 0;
+        bucket.free += r.free || 0;
       }
 
       const prev = medSellMap.get(r.medicine_id) || { sell: 0, used: 0 };
@@ -147,7 +157,16 @@ export default function OverviewPage() {
       medSellMap.set(r.medicine_id, prev);
     }
 
-    const posTotal = sales.reduce((s, sale) => s + (sale.net_amount || 0), 0);
+    let posTotal = 0;
+    for (const sale of sales) {
+      const net = sale.net_amount || 0;
+      posTotal += net;
+      const moKey = (sale.created_at || '').slice(0, 7);
+      const bucket = byMonth.find((b) => b.key === moKey);
+      if (bucket) {
+        bucket.sell += net;
+      }
+    }
     const totalSalesRevenue = registerSellTotal + posTotal;
 
     const topMedicines = medicines
@@ -159,6 +178,8 @@ export default function OverviewPage() {
       .slice(0, 5);
 
     const maxMonthSell = Math.max(1, ...byMonth.map((b) => b.sell));
+    const maxMonthBill = Math.max(1, ...byMonth.map((b) => b.bill));
+    const maxMonthCogs = Math.max(1, ...byMonth.map((b) => b.cogs));
     const maxMonthUsed = Math.max(1, ...byMonth.map((b) => b.used));
 
     // Find peak month automatically if initial
@@ -175,10 +196,13 @@ export default function OverviewPage() {
       totalSalesRevenue,
       registerUsedTotal,
       registerBillTotal,
+      registerCogsTotal,
       registerReceivedTotal,
       registerFreeTotal,
       byMonth,
       maxMonthSell,
+      maxMonthBill,
+      maxMonthCogs,
       maxMonthUsed,
       peakIdx,
       topMedicines,
@@ -324,31 +348,38 @@ export default function OverviewPage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-full bg-[#F5F7F6] p-0.5 border border-gray-200/70 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setChartMetric('sell')}
-                  className={`px-3 py-1 rounded-full font-bold transition ${
-                    chartMetric === 'sell'
-                      ? 'bg-[#132A24] text-white'
-                      : 'text-gray-500 hover:text-[#132A24]'
-                  }`}
-                >
-                  Sales (₹)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChartMetric('used')}
-                  className={`px-3 py-1 rounded-full font-bold transition ${
-                    chartMetric === 'used'
-                      ? 'bg-[#132A24] text-white'
-                      : 'text-gray-500 hover:text-[#132A24]'
-                  }`}
-                >
-                  Units Used
-                </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex flex-wrap rounded-full bg-[#F5F7F6] p-0.5 border border-gray-200/70 text-[11px] sm:text-xs">
+                {(
+                  [
+                    { key: 'sell', label: 'Sales (₹)' },
+                    { key: 'bill', label: 'Dealer Paid (₹)' },
+                    { key: 'cogs', label: 'Med Cost (₹)' },
+                    { key: 'used', label: 'Units Used' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setChartMetric(tab.key)}
+                    className={`px-2.5 sm:px-3 py-1 rounded-full font-bold transition ${
+                      chartMetric === tab.key
+                        ? 'bg-[#132A24] text-white'
+                        : 'text-gray-500 hover:text-[#132A24]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowMonthlyTable((v) => !v)}
+                className="px-3 py-1 rounded-full border border-gray-200/80 bg-[#F5F7F6] hover:bg-[#D9F378]/50 text-[#132A24] text-[11px] font-bold transition"
+              >
+                {showMonthlyTable ? 'Hide Monthly Table' : 'Monthly Table'}
+              </button>
 
               <button
                 type="button"
@@ -373,10 +404,18 @@ export default function OverviewPage() {
 
           {/* Active Month Callout */}
           {activeMonth && (
-            <div className="mb-3 inline-flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200/70 text-xs self-start">
+            <div className="mb-3 inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200/70 text-xs self-start">
               <span className="font-extrabold text-[#132A24]">{activeMonth.name} 2026:</span>
               <span className="font-mono font-bold text-emerald-700">
                 {formatCompactCurrency(activeMonth.sell)} sales
+              </span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono font-bold text-sky-700">
+                {formatCompactCurrency(activeMonth.bill)} dealer paid
+              </span>
+              <span className="text-gray-300">•</span>
+              <span className="font-mono font-semibold text-amber-700">
+                {formatCompactCurrency(activeMonth.cogs)} med cost
               </span>
               <span className="text-gray-300">•</span>
               <span className="font-mono font-semibold text-gray-700">
@@ -384,7 +423,8 @@ export default function OverviewPage() {
               </span>
               <span className="text-gray-300">•</span>
               <span className="font-mono font-semibold text-teal-700">
-                +{activeMonth.received.toLocaleString('en-IN')} received
+                +{activeMonth.received.toLocaleString('en-IN')} rec
+                {activeMonth.free > 0 ? ` (+${Math.round(activeMonth.free).toLocaleString('en-IN')} free)` : ''}
               </span>
             </div>
           )}
@@ -393,9 +433,23 @@ export default function OverviewPage() {
           <div className="overflow-x-auto no-scrollbar pt-2">
             <div className="min-w-[500px] grid grid-cols-10 gap-3 items-end h-52">
               {analytics.byMonth.map((b, idx) => {
-                const val = chartMetric === 'sell' ? b.sell : b.used;
-                const max = chartMetric === 'sell' ? analytics.maxMonthSell : analytics.maxMonthUsed;
-                const pct = Math.max(12, Math.round((val / max) * 100));
+                const val =
+                  chartMetric === 'sell'
+                    ? b.sell
+                    : chartMetric === 'bill'
+                    ? b.bill
+                    : chartMetric === 'cogs'
+                    ? b.cogs
+                    : b.used;
+                const max =
+                  chartMetric === 'sell'
+                    ? analytics.maxMonthSell
+                    : chartMetric === 'bill'
+                    ? analytics.maxMonthBill
+                    : chartMetric === 'cogs'
+                    ? analytics.maxMonthCogs
+                    : analytics.maxMonthUsed;
+                const pct = val <= 0 ? 6 : Math.max(12, Math.round((val / max) * 100));
                 const isSelected = idx === activeMonthIdx;
 
                 return (
@@ -427,6 +481,81 @@ export default function OverviewPage() {
               })}
             </div>
           </div>
+
+          {/* Month-by-Month Register Breakdown (Excel-verified Mar-Dec 2026) */}
+          {showMonthlyTable && (
+            <div className="mt-4 pt-4 border-t border-gray-100 overflow-x-auto">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Month-by-Month Register Summary (Sheets 1–5)
+                </p>
+                <span className="text-[11px] text-gray-400">Click row to highlight chart</span>
+              </div>
+              <table className="w-full text-[11px] text-left">
+                <thead className="bg-[#EFF2F1] text-gray-600 font-bold uppercase">
+                  <tr>
+                    <th className="px-2.5 py-2 rounded-l-lg">Month</th>
+                    <th className="px-2.5 py-2 text-right">Sales (SELL)</th>
+                    <th className="px-2.5 py-2 text-right">Dealer Paid (BILL)</th>
+                    <th className="px-2.5 py-2 text-right">Med Cost (COGS)</th>
+                    <th className="px-2.5 py-2 text-right hidden sm:table-cell">Rec + Free</th>
+                    <th className="px-2.5 py-2 text-right rounded-r-lg">Used</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 font-mono">
+                  {analytics.byMonth.map((b, idx) => {
+                    const isSelected = idx === activeMonthIdx;
+                    return (
+                      <tr
+                        key={b.key}
+                        onClick={() => setActiveMonthIdx(idx)}
+                        className={`cursor-pointer transition ${
+                          isSelected ? 'bg-[#D9F378]/25 font-bold' : 'hover:bg-[#F5F7F6]'
+                        }`}
+                      >
+                        <td className="px-2.5 py-1.5 font-sans font-bold text-[#132A24]">{b.name}</td>
+                        <td className="px-2.5 py-1.5 text-right text-emerald-700 font-bold">
+                          {formatCompactCurrency(b.sell)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-sky-700 font-semibold">
+                          {formatCompactCurrency(b.bill)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-amber-700">
+                          {formatCompactCurrency(b.cogs)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-gray-600 hidden sm:table-cell">
+                          {b.received.toLocaleString('en-IN')} + {Math.round(b.free).toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right text-[#132A24]">
+                          {b.used.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="bg-[#F5F7F6] font-mono font-extrabold text-[#132A24] border-t border-gray-200">
+                  <tr>
+                    <td className="px-2.5 py-2 font-sans">TOTAL (Mar–Dec)</td>
+                    <td className="px-2.5 py-2 text-right text-emerald-800">
+                      {formatCompactCurrency(analytics.totalSalesRevenue)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-sky-800">
+                      {formatCompactCurrency(analytics.registerBillTotal)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-amber-800">
+                      {formatCompactCurrency(analytics.registerCogsTotal)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right hidden sm:table-cell">
+                      {analytics.registerReceivedTotal.toLocaleString('en-IN')} + {Math.round(analytics.registerFreeTotal).toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-2.5 py-2 text-right">
+                      {analytics.registerUsedTotal.toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Top Selling Medicines (Vertical Capsule Comparison + Rank List) */}

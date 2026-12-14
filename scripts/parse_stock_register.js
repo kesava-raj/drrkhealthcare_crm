@@ -203,9 +203,8 @@ function makeDeterministicId(prefixHex, index) {
  */
 function inferRowDivisor(sheetName, monthRecQty, explicitPackSize, rawCost, rawMrp, billAmt, usedQty, sellAmt) {
   if (sheetName !== 'Sheet3') return 1;
-  if (explicitPackSize && explicitPackSize > 1) return explicitPackSize;
 
-  // Check if BILL / rawCost indicates strip count while monthRecQty is tablet count
+  // Prefer exact strip count implied by BILL / rawCost (handles both "10*4" and "4*10" notations)
   if (monthRecQty > 0 && rawCost > 0 && billAmt > 0) {
     const impliedStrips = billAmt / rawCost;
     if (impliedStrips > 0) {
@@ -217,6 +216,8 @@ function inferRowDivisor(sheetName, monthRecQty, explicitPackSize, rawCost, rawM
       }
     }
   }
+
+  if (explicitPackSize && explicitPackSize > 1) return explicitPackSize;
 
   // Check if MRP / (SELL / USED) is close to a standard strip count
   if (rawMrp > 0 && usedQty > 0 && sellAmt > 0) {
@@ -444,13 +445,18 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
       }
 
       // Determine latest unit purchase price, unit MRP, and strip pack size
+      // and backfill missing unitCost/unitMrp on usage-only months (e.g. December)
       let latestUnitCost = 0;
       let latestUnitMrp = 0;
       let latestStripSize = null;
       let latestSellUnit = 0;
       for (const m of monthlyRecords) {
         if (m.unitCost > 0) latestUnitCost = m.unitCost;
+        else if (latestUnitCost > 0 && m.used > 0) m.unitCost = latestUnitCost;
+
         if (m.unitMrp > 0) latestUnitMrp = m.unitMrp;
+        else if (latestUnitMrp > 0 && m.used > 0) m.unitMrp = latestUnitMrp;
+
         if (m.packDivisor > 1) latestStripSize = m.packDivisor;
         if (m.used > 0 && m.sellAmount > 0) {
           latestSellUnit = Number((m.sellAmount / m.used).toFixed(2));

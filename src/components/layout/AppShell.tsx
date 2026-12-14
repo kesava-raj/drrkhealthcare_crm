@@ -336,34 +336,39 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (isLoading || !user) {
-    return (
-      <div className="min-h-screen bg-[#F5F7F6] flex flex-col items-center justify-center p-4">
-        <div className="bg-white rounded-3xl border border-gray-200/80 p-8 shadow-sm text-center max-w-sm w-full space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#132A24] text-[#D9F378] flex items-center justify-center mx-auto font-black">
-            <Plus className="w-6 h-6 stroke-[3]" />
-          </div>
-          <p className="text-sm font-extrabold text-[#132A24]">
-            {isLoading ? 'Checking session...' : 'Sign in required'}
-          </p>
-          <p className="text-xs text-gray-400">
-            Redirecting to DRRK Care login...
-          </p>
-          {!isLoading && (
-            <Link
-              href="/login"
-              className="inline-block px-5 py-2.5 rounded-xl bg-[#D9F378] text-[#132A24] text-xs font-extrabold"
-            >
-              Go to Login Page →
-            </Link>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-[#F5F7F6] text-[#132A24] flex">
+    <>
+      {(isLoading || !user) && (
+        <div className="fixed inset-0 z-[100] min-h-screen bg-[#F5F7F6] flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-gray-200/80 p-8 shadow-sm text-center max-w-sm w-full space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#132A24] text-[#D9F378] flex items-center justify-center mx-auto font-black">
+              <Plus className="w-6 h-6 stroke-[3]" />
+            </div>
+            <p className="text-sm font-extrabold text-[#132A24]">
+              {isLoading ? 'Checking session...' : 'Sign in required'}
+            </p>
+            <p className="text-xs text-gray-400">
+              Redirecting to DRRK Care login...
+            </p>
+            {!isLoading && (
+              <Link
+                href="/login"
+                className="inline-block px-5 py-2.5 rounded-xl bg-[#D9F378] text-[#132A24] text-xs font-extrabold"
+              >
+                Go to Login Page →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div
+        className={
+          isLoading || !user
+            ? 'hidden'
+            : 'min-h-screen bg-[#F5F7F6] text-[#132A24] flex'
+        }
+      >
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 p-3 transition-all duration-200 ${collapsed ? 'w-[92px]' : 'w-[252px]'
@@ -740,6 +745,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

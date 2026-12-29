@@ -810,6 +810,17 @@ function buildLiveRegisterForMedicine(
   let liveSell = 0;
 
   for (const mv of medLiveMovements) {
+    // POS counter sales & returns are tracked directly in `sales` / `sale_items`
+    // so exclude them here to avoid double-counting against POS revenue & returns.
+    const isPosMovement =
+      (mv.movement_type === 'sale' || mv.movement_type === 'return') &&
+      (Boolean(mv.reference_id) ||
+        (mv.reason || '').includes('Counter Bill #') ||
+        (mv.reason || '').includes('Return on Bill #'));
+    if (isPosMovement) {
+      continue;
+    }
+
     const ym = (mv.created_at || new Date().toISOString()).slice(0, 7);
     const [yrStr, moStr] = ym.split('-');
     const yr = Number(yrStr) || 2026;
@@ -1323,6 +1334,7 @@ export async function recordSale(payload: {
         quantity_change: -item.quantity,
         balance_after: batch.quantity,
         reason: `Sold in Counter Bill #${billNumber} to ${payload.customer_name || 'Counter Patient'}`,
+        reference_id: `sale-local-${today.getTime()}`,
         created_at: today.toISOString(),
         medicine_name: item.medicine_name || 'Medicine',
         batch_number: batch.batch_number,

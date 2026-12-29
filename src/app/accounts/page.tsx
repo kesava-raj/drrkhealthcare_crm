@@ -112,6 +112,8 @@ export default function AccountsRegisterPage() {
   }, []);
 
   const financials = useMemo(() => {
+    const batchCostMap = new Map<string, number>();
+    const medCostFallbackMap = new Map<string, number>();
     let costValue = 0;
     let retailValue = 0;
     for (const m of medicines) {
@@ -119,16 +121,100 @@ export default function AccountsRegisterPage() {
       const unitCost = m.batches?.[0]?.purchase_price || 0;
       costValue += qty * unitCost;
       retailValue += qty * (m.mrp || 0);
+      medCostFallbackMap.set(m.id, unitCost || Number(((m.mrp || 0) * 0.72).toFixed(2)));
+      for (const b of m.batches || []) {
+        batchCostMap.set(b.id, b.purchase_price || unitCost);
+      }
     }
 
+    const MONTH_LABEL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const ensureMonthBucket = (map: Map<string, {
+      key: string;
+      label: string;
+      registerSales: number;
+      registerBills: number;
+      registerCogs: number;
+      registerUsed: number;
+      posSalesNet: number;
+      posCollected: number;
+      posUnits: number;
+      posCogs: number;
+      poBilled: number;
+      poPaid: number;
+      expenses: number;
+    }>, moKey: string) => {
+      if (!moKey || moKey.length < 7) return null;
+      let b = map.get(moKey);
+      if (!b) {
+        const [yr, mo] = moKey.split('-');
+        const moNum = Number(mo) - 1;
+        b = {
+          key: moKey,
+          label: moNum >= 0 && moNum < 12 ? `${MONTH_LABEL[moNum]} ${yr}` : moKey,
+          registerSales: 0,
+          registerBills: 0,
+          registerCogs: 0,
+          registerUsed: 0,
+          posSalesNet: 0,
+          posCollected: 0,
+          posUnits: 0,
+          posCogs: 0,
+          poBilled: 0,
+          poPaid: 0,
+          expenses: 0,
+        };
+        map.set(moKey, b);
+      }
+      return b;
+    };
+
+    const monthMap = new Map<string, {
+      key: string;
+      label: string;
+      registerSales: number;
+      registerBills: number;
+      registerCogs: number;
+      registerUsed: number;
+      posSalesNet: number;
+      posCollected: number;
+      posUnits: number;
+      posCogs: number;
+      poBilled: number;
+      poPaid: number;
+      expenses: number;
+    }>();
+
     const regEntries = fetchAllRegisterEntries();
-    const registerPurchaseTotal = regEntries.reduce((s, r) => s + (r.bill_amount || 0), 0);
-    const registerSalesTotal = regEntries.reduce((s, r) => s + (r.sell_amount || 0), 0);
-    const registerCogsTotal = regEntries.reduce((s, r) => s + (r.used || 0) * (r.unit_cost || 0), 0);
+    let registerPurchaseTotal = 0;
+    let registerSalesTotal = 0;
+    let registerCogsTotal = 0;
+    let registerUsedTotal = 0;
+
+    for (const r of regEntries) {
+      const sell = r.sell_amount || 0;
+      const bill = r.bill_amount || 0;
+      const used = r.used || 0;
+      const cogs = used * (r.unit_cost || 0);
+      registerSalesTotal += sell;
+      registerPurchaseTotal += bill;
+      registerUsedTotal += used;
+      registerCogsTotal += cogs;
+
+      const bucket = ensureMonthBucket(monthMap, (r.start_date || '').slice(0, 7));
+      if (bucket) {
+        bucket.registerSales += sell;
+        bucket.registerBills += bill;
+        bucket.registerCogs += cogs;
+        bucket.registerUsed += used;
+      }
+    }
 
     let posGrossRevenue = 0;
     let posReturns = 0;
     let posTax = 0;
+    let posCollected = 0;
+    let posCogsTotal = 0;
+    let posUnitsTotal = 0;
     let cashPos = 0;
     let bankPos = 0;
     let receivablesDue = 0;
@@ -141,59 +227,147 @@ export default function AccountsRegisterPage() {
       const effectivePaid = Math.min(paid, netAfterReturn);
       const due = Math.max(0, netAfterReturn - effectivePaid);
 
+      let saleUnits = 0;
+      let saleCogs = 0;
+      for (const it of s.items || []) {
+        const qty = it.quantity || 0;
+        const unitCost = batchCostMap.get(it.batch_id) ?? medCostFallbackMap.get(it.medicine_id) ?? 0;
+        saleUnits += qty;
+        saleCogs += qty * unitCost;
+      }
+      // Proportionally reduce COGS if items were partially returned
+      if (ret > 0 && net > 0) {
+        const keepRatio = Math.max(0, netAfterReturn / net);
+        saleCogs = Number((saleCogs * keepRatio).toFixed(2));
+      }
+
       posGrossRevenue += net;
       posReturns += ret;
       posTax += s.tax_amount || 0;
+      posCollected += effectivePaid;
+      posCogsTotal += saleCogs;
+      posUnitsTotal += saleUnits;
       receivablesDue += due;
       if (s.payment_method === 'cash') cashPos += effectivePaid;
       else if (s.payment_method === 'upi' || s.payment_method === 'card') bankPos += effectivePaid;
+
+      const bucket = ensureMonthBucket(monthMap, (s.created_at || '').slice(0, 7));
+      if (bucket) {
+        bucket.posSalesNet += netAfterReturn;
+        bucket.posCollected += effectivePaid;
+        bucket.posUnits += saleUnits;
+        bucket.posCogs += saleCogs;
+      }
     }
 
-    const livePurchaseTotal = purchases.reduce((s, p) => s + (p.total_amount || 0), 0);
-    const livePurchasePaidCash = purchases
-      .filter((p) => p.payment_method === 'cash')
-      .reduce((s, p) => s + (p.paid_amount || 0), 0);
-    const livePurchasePaidBank = purchases
-      .filter((p) => p.payment_method !== 'cash')
-      .reduce((s, p) => s + (p.paid_amount || 0), 0);
-    const inputGst = purchases.reduce((s, p) => s + (p.tax_amount || 0), 0);
-    const payablesDue = purchases.reduce(
-      (s, p) => s + Math.max(0, (p.total_amount || 0) - (p.paid_amount || 0)),
-      0
-    );
+    let livePurchaseTotal = 0;
+    let livePurchasePaid = 0;
+    let livePurchasePaidCash = 0;
+    let livePurchasePaidBank = 0;
+    let inputGst = 0;
+    let payablesDue = 0;
 
-    const operatingExpensesTotal = expenses.reduce((s, e) => s + (e.amount || 0), 0);
-    const expCash = expenses.filter((e) => e.payment_method === 'cash').reduce((s, e) => s + e.amount, 0);
-    const expBank = expenses.filter((e) => e.payment_method !== 'cash').reduce((s, e) => s + e.amount, 0);
+    for (const p of purchases) {
+      const tot = p.total_amount || 0;
+      const pd = p.paid_amount || 0;
+      livePurchaseTotal += tot;
+      livePurchasePaid += pd;
+      inputGst += p.tax_amount || 0;
+      payablesDue += Math.max(0, tot - pd);
+      if (p.payment_method === 'cash') livePurchasePaidCash += pd;
+      else livePurchasePaidBank += pd;
+
+      const bucket = ensureMonthBucket(monthMap, (p.invoice_date || '').slice(0, 7));
+      if (bucket) {
+        bucket.poBilled += tot;
+        bucket.poPaid += pd;
+      }
+    }
+
+    let operatingExpensesTotal = 0;
+    let expCash = 0;
+    let expBank = 0;
+    for (const e of expenses) {
+      const amt = e.amount || 0;
+      operatingExpensesTotal += amt;
+      if (e.payment_method === 'cash') expCash += amt;
+      else expBank += amt;
+
+      const bucket = ensureMonthBucket(monthMap, (e.expense_date || '').slice(0, 7));
+      if (bucket) {
+        bucket.expenses += amt;
+      }
+    }
 
     const disposalWriteOff = movements
       .filter((m) => m.movement_type === 'expired_disposal')
       .reduce((s, m) => s + Math.abs(m.quantity_change || 0) * (m.unit_cost || 0), 0);
 
-    const totalRevenue = registerSalesTotal + posGrossRevenue - posReturns;
-    const totalCogs = registerCogsTotal;
+    const posNetSales = Math.max(0, posGrossRevenue - posReturns);
+    const totalRevenue = registerSalesTotal + posNetSales;
+    const totalCogs = registerCogsTotal + posCogsTotal;
     const grossProfit = totalRevenue - totalCogs;
     const netProfit = grossProfit - operatingExpensesTotal - disposalWriteOff;
     const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
-    const netCash = Math.max(0, cashPos - expCash - livePurchasePaidCash);
-    const netBank = Math.max(0, bankPos - expBank - livePurchasePaidBank);
+    // Cash / Money Income reconciliation across Register + Live POS/PO/Expenses
+    const collectedMoneyIncome = registerSalesTotal + posCollected;
+    const totalMoneyPaidOut = registerPurchaseTotal + livePurchasePaid + operatingExpensesTotal;
+    const registerNetCashSurplus = registerSalesTotal - registerPurchaseTotal;
+    const netCashSurplus = collectedMoneyIncome - totalMoneyPaidOut;
+
+    const netCash = cashPos - expCash - livePurchasePaidCash;
+    const netBank = bankPos - expBank - livePurchasePaidBank;
     const netGstPayable = posTax - inputGst;
+
+    const monthlyBreakdown = Array.from(monthMap.values())
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((m) => {
+        const salesRev = m.registerSales + m.posSalesNet;
+        const dispensed = m.registerUsed + m.posUnits;
+        const dealerBills = m.registerBills + m.poBilled;
+        const dealerPaid = m.registerBills + m.poPaid;
+        const cogs = m.registerCogs + m.posCogs;
+        const monthGross = salesRev - cogs;
+        const moneyIn = m.registerSales + m.posCollected;
+        const monthCashIncome = moneyIn - dealerPaid - m.expenses;
+        return {
+          ...m,
+          salesRev,
+          dispensed,
+          dealerBills,
+          dealerPaid,
+          cogs,
+          monthGross,
+          moneyIn,
+          monthCashIncome,
+        };
+      });
 
     return {
       costValue,
       retailValue,
       registerPurchaseTotal,
       livePurchaseTotal,
+      livePurchasePaid,
       registerSalesTotal,
       registerCogsTotal,
+      registerUsedTotal,
       posGrossRevenue,
+      posNetSales,
       posReturns,
       posTax,
+      posCollected,
+      posCogsTotal,
+      posUnitsTotal,
       inputGst,
       netGstPayable,
       cashPos: netCash,
       bankPos: netBank,
+      registerNetCashSurplus,
+      collectedMoneyIncome,
+      totalMoneyPaidOut,
+      netCashSurplus,
       receivablesDue,
       payablesDue,
       operatingExpensesTotal,
@@ -203,6 +377,7 @@ export default function AccountsRegisterPage() {
       grossProfit,
       netProfit,
       netMarginPct,
+      monthlyBreakdown,
     };
   }, [medicines, sales, purchases, expenses, movements]);
 
@@ -231,8 +406,9 @@ export default function AccountsRegisterPage() {
   const fmt2 = (n: number) => `${currencySymbol}${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const chartOfAccounts = [
-    { code: '1001', name: 'Cash in Hand (Counter POS)', type: 'Asset', balance: fmt(financials.cashPos) },
-    { code: '1002', name: 'Bank / UPI Current Account', type: 'Asset', balance: fmt(financials.bankPos) },
+    { code: '1000', name: 'Register Cash Surplus (Sales − Dealer Bills)', type: 'Asset', balance: fmt(financials.registerNetCashSurplus) },
+    { code: '1001', name: 'Live POS Cash in Hand (Net)', type: 'Asset', balance: fmt(financials.cashPos) },
+    { code: '1002', name: 'Live Bank / UPI Account (Net)', type: 'Asset', balance: fmt(financials.bankPos) },
     { code: '1010', name: 'Medicine Inventory Stock (At Cost)', type: 'Asset', balance: fmt(financials.costValue) },
     { code: '1020', name: 'Accounts Receivable (Patient Credit)', type: 'Asset', balance: fmt(financials.receivablesDue) },
     { code: '2001', name: 'Accounts Payable (Dealers)', type: 'Liability', balance: fmt(financials.payablesDue) },
@@ -497,112 +673,192 @@ export default function AccountsRegisterPage() {
         </div>
       </div>
 
-      {/* TAB 1: FINANCIAL STATEMENTS (P&L + BALANCE SHEET + GST) */}
+      {/* TAB 1: FINANCIAL STATEMENTS (P&L + CASH INCOME + BALANCE SHEET + MONTHLY BREAKDOWN) */}
       {activeTab === 'statements' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Profit & Loss Statement */}
-          <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h2 className="text-base font-extrabold text-[#132A24]">Profit &amp; Loss (Income Statement)</h2>
-                <p className="text-xs text-gray-400">Combined Stock Register + Counter POS + Operating Costs</p>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Profit & Loss Statement */}
+            <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs space-y-3">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#132A24]">Profit &amp; Loss (Income Statement)</h2>
+                  <p className="text-xs text-gray-400">Accrual Revenue minus Cost of Medicines Dispensed (COGS)</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-[#D9F378] text-[#132A24] text-[10px] font-extrabold">
+                  FY 2026
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#D9F378] text-[#132A24] text-[10px] font-extrabold">
-                FY 2026
-              </span>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between py-1.5">
+                  <span className="text-gray-600">Stock Register Sales (Mar–Dec 2026)</span>
+                  <span className="font-mono font-bold text-[#132A24]">{fmt2(financials.registerSalesTotal)}</span>
+                </div>
+                <div className="flex justify-between py-1.5">
+                  <span className="text-gray-600">Live Counter POS Sales (Gross)</span>
+                  <span className="font-mono font-bold text-[#132A24]">{fmt2(financials.posGrossRevenue)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 text-rose-600">
+                  <span>Less: Medicine Returns &amp; Refunds</span>
+                  <span className="font-mono font-bold">-{fmt2(financials.posReturns)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-y border-gray-200 font-extrabold text-[#132A24] bg-[#F5F7F6] px-2.5 rounded-lg">
+                  <span>Net Sales Revenue</span>
+                  <span className="font-mono">{fmt2(financials.totalRevenue)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 text-amber-700">
+                  <span>Less: Cost of Medicines Dispensed (COGS)</span>
+                  <span className="font-mono font-bold">-{fmt2(financials.totalCogs)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-y border-gray-100 font-bold text-emerald-700 px-2.5">
+                  <span>Gross Profit (Accrual)</span>
+                  <span className="font-mono">{fmt2(financials.grossProfit)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 text-rose-600">
+                  <span>Less: Operating Store Expenses</span>
+                  <span className="font-mono font-semibold">-{fmt2(financials.operatingExpensesTotal)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 text-rose-600">
+                  <span>Less: Expired / Damaged Stock Disposal</span>
+                  <span className="font-mono font-semibold">-{fmt2(financials.disposalWriteOff)}</span>
+                </div>
+                <div className="flex justify-between py-2.5 bg-[#132A24] text-white px-3 rounded-xl font-black text-sm">
+                  <span>Net Profit</span>
+                  <span className="font-mono text-[#D9F378]">{fmt2(financials.netProfit)}</span>
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between py-1.5">
-                <span className="text-gray-600">Stock Register Sales (Mar–Dec 2026)</span>
-                <span className="font-mono font-bold text-[#132A24]">{fmt2(financials.registerSalesTotal)}</span>
+            {/* Money Income vs Invoice Cash Reconciliation + Balance Sheet */}
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs space-y-3">
+                <div className="border-b border-gray-100 pb-3">
+                  <h2 className="text-base font-extrabold text-[#132A24]">Money Income vs Invoice Reconciliation</h2>
+                  <p className="text-xs text-gray-400">
+                    Why Net Cash Income ({fmt(financials.netCashSurplus)}) differs from Accrual Profit ({fmt(financials.netProfit)})
+                  </p>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Money Collected (Register Sales + Paid POS)</span>
+                    <span className="font-mono font-bold text-emerald-700">{fmt2(financials.collectedMoneyIncome)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Pending Patient Credit (Uncollected AR)</span>
+                    <span className="font-mono font-semibold text-amber-700">{fmt2(financials.receivablesDue)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Less: Dealer Bills Paid (Register + PO Paid)</span>
+                    <span className="font-mono font-bold text-sky-700">
+                      -{fmt2(financials.registerPurchaseTotal + financials.livePurchasePaid)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Less: Store Expenses Paid</span>
+                    <span className="font-mono font-semibold text-rose-600">-{fmt2(financials.operatingExpensesTotal)}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-t border-gray-200 font-black text-[#132A24]">
+                    <span>Net Cash Income (Money In − Money Out)</span>
+                    <span className="font-mono text-emerald-700">{fmt2(financials.netCashSurplus)}</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 bg-[#F5F7F6] p-2.5 rounded-xl leading-relaxed">
+                    Note: Dealer purchase bills ({fmt(financials.registerPurchaseTotal + financials.livePurchaseTotal)}) exceed dispensed COGS ({fmt(financials.totalCogs)}) because un-sold medicine stock ({fmt(financials.costValue)} at cost) remains on your shelf as Inventory Asset.
+                  </p>
+                </div>
               </div>
-              <div className="flex justify-between py-1.5">
-                <span className="text-gray-600">Live Counter POS Sales (Gross)</span>
-                <span className="font-mono font-bold text-[#132A24]">{fmt2(financials.posGrossRevenue)}</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-rose-600">
-                <span>Less: Medicine Returns &amp; Refunds</span>
-                <span className="font-mono font-bold">-{fmt2(financials.posReturns)}</span>
-              </div>
-              <div className="flex justify-between py-2 border-y border-gray-200 font-extrabold text-[#132A24] bg-[#F5F7F6] px-2.5 rounded-lg">
-                <span>Net Sales Revenue</span>
-                <span className="font-mono">{fmt2(financials.totalRevenue)}</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-amber-700">
-                <span>Less: Cost of Medicines Dispensed (COGS)</span>
-                <span className="font-mono font-bold">-{fmt2(financials.totalCogs)}</span>
-              </div>
-              <div className="flex justify-between py-2 border-y border-gray-100 font-bold text-emerald-700 px-2.5">
-                <span>Gross Profit</span>
-                <span className="font-mono">{fmt2(financials.grossProfit)}</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-rose-600">
-                <span>Less: Operating Store Expenses</span>
-                <span className="font-mono font-semibold">-{fmt2(financials.operatingExpensesTotal)}</span>
-              </div>
-              <div className="flex justify-between py-1.5 text-rose-600">
-                <span>Less: Expired / Damaged Stock Disposal</span>
-                <span className="font-mono font-semibold">-{fmt2(financials.disposalWriteOff)}</span>
-              </div>
-              <div className="flex justify-between py-2.5 bg-[#132A24] text-white px-3 rounded-xl font-black text-sm">
-                <span>Net Profit</span>
-                <span className="font-mono text-[#D9F378]">{fmt2(financials.netProfit)}</span>
+
+              <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs space-y-3">
+                <div className="border-b border-gray-100 pb-2">
+                  <h2 className="text-sm font-extrabold text-[#132A24]">Balance Sheet &amp; GST Snapshot</h2>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1.5 bg-[#F5F7F6] p-3 rounded-xl">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Assets</p>
+                    <div className="flex justify-between"><span>Net Cash &amp; Bank</span><span className="font-mono font-bold">{fmt(financials.netCashSurplus)}</span></div>
+                    <div className="flex justify-between"><span>Stock at Cost</span><span className="font-mono font-bold">{fmt(financials.costValue)}</span></div>
+                    <div className="flex justify-between"><span>Patient Credit AR</span><span className="font-mono font-bold">{fmt(financials.receivablesDue)}</span></div>
+                    <div className="flex justify-between pt-1.5 border-t border-gray-200 font-black text-[#132A24]">
+                      <span>Total Assets</span>
+                      <span className="font-mono">{fmt(financials.netCashSurplus + financials.costValue + financials.receivablesDue)}</span>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 bg-[#F5F7F6] p-3 rounded-xl">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">Liabilities &amp; GST</p>
+                    <div className="flex justify-between"><span>Dealer Payables (AP)</span><span className="font-mono font-bold">{fmt(financials.payablesDue)}</span></div>
+                    <div className="flex justify-between"><span>Output GST (POS)</span><span className="font-mono font-bold">{fmt(financials.posTax)}</span></div>
+                    <div className="flex justify-between"><span>Input ITC</span><span className="font-mono font-bold text-emerald-700">-{fmt(financials.inputGst)}</span></div>
+                    <div className="flex justify-between pt-1.5 border-t border-gray-200 font-black text-[#132A24]">
+                      <span>Net GST Payable</span>
+                      <span className="font-mono">{fmt(financials.netGstPayable)}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Balance Sheet & GST Summary */}
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs space-y-3">
-              <div className="border-b border-gray-100 pb-3">
-                <h2 className="text-base font-extrabold text-[#132A24]">Balance Sheet Snapshot</h2>
-                <p className="text-xs text-gray-400">Live Assets vs Liabilities</p>
+          {/* Monthly Sales, Dispensing, Dealer Invoices & Net Cash Income Table */}
+          <div className="bg-white rounded-2xl border border-gray-200/70 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#132A24]">
+                  Month-by-Month Sales, Dispensing, Invoices &amp; Money Income
+                </h2>
+                <p className="text-xs text-gray-400">
+                  Exact monthly reconciliation of Stock Register + Counter POS + Dealer Bills + Store Expenses
+                </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="space-y-2 bg-[#F5F7F6] p-3.5 rounded-xl">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Assets</p>
-                  <div className="flex justify-between"><span>Cash in Hand</span><span className="font-mono font-bold">{fmt(financials.cashPos)}</span></div>
-                  <div className="flex justify-between"><span>Bank / UPI</span><span className="font-mono font-bold">{fmt(financials.bankPos)}</span></div>
-                  <div className="flex justify-between"><span>Stock at Cost</span><span className="font-mono font-bold">{fmt(financials.costValue)}</span></div>
-                  <div className="flex justify-between"><span>Patient Credit AR</span><span className="font-mono font-bold">{fmt(financials.receivablesDue)}</span></div>
-                  <div className="flex justify-between pt-2 border-t border-gray-200 font-black text-[#132A24]">
-                    <span>Total Assets</span>
-                    <span className="font-mono">
-                      {fmt(financials.cashPos + financials.bankPos + financials.costValue + financials.receivablesDue)}
-                    </span>
-                  </div>
-                </div>
-                <div className="space-y-2 bg-[#F5F7F6] p-3.5 rounded-xl">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">Liabilities &amp; Tax</p>
-                  <div className="flex justify-between"><span>Dealer Payables (AP)</span><span className="font-mono font-bold">{fmt(financials.payablesDue)}</span></div>
-                  <div className="flex justify-between"><span>Output GST (POS)</span><span className="font-mono font-bold">{fmt(financials.posTax)}</span></div>
-                  <div className="flex justify-between"><span>Less Input GST</span><span className="font-mono font-bold text-emerald-700">-{fmt(financials.inputGst)}</span></div>
-                  <div className="flex justify-between"><span>Net GST Liability</span><span className="font-mono font-bold">{fmt(financials.netGstPayable)}</span></div>
-                  <div className="flex justify-between pt-2 border-t border-gray-200 font-black text-[#132A24]">
-                    <span>Total Liabilities</span>
-                    <span className="font-mono">{fmt(financials.payablesDue + Math.max(0, financials.netGstPayable))}</span>
-                  </div>
-                </div>
-              </div>
+              <span className="px-3 py-1 rounded-full bg-[#EFF2F1] text-[#132A24] text-[11px] font-bold">
+                {financials.monthlyBreakdown.length} Months Tracked
+              </span>
             </div>
-
-            <div className="bg-white rounded-2xl border border-gray-200/70 p-5 shadow-2xs">
-              <h3 className="text-sm font-extrabold text-[#132A24] mb-2">GST Tax Summary (POS vs Purchases)</h3>
-              <div className="grid grid-cols-3 gap-2 text-xs font-mono">
-                <div className="p-3 rounded-xl bg-[#F5F7F6]">
-                  <span className="block font-sans text-[10px] text-gray-400 font-bold uppercase">Output GST</span>
-                  <span className="text-sm font-extrabold text-[#132A24]">{fmt2(financials.posTax)}</span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F5F7F6]">
-                  <span className="block font-sans text-[10px] text-gray-400 font-bold uppercase">Input ITC</span>
-                  <span className="text-sm font-extrabold text-emerald-700">{fmt2(financials.inputGst)}</span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F5F7F6]">
-                  <span className="block font-sans text-[10px] text-gray-400 font-bold uppercase">Net Payable</span>
-                  <span className="text-sm font-extrabold text-amber-700">{fmt2(financials.netGstPayable)}</span>
-                </div>
-              </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#EFF2F1] text-gray-600 font-bold uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Month</th>
+                    <th className="px-4 py-3 text-right">Dispensed</th>
+                    <th className="px-4 py-3 text-right">Sales Revenue</th>
+                    <th className="px-4 py-3 text-right">Dealer Invoices</th>
+                    <th className="px-4 py-3 text-right">Med Cost (COGS)</th>
+                    <th className="px-4 py-3 text-right">Gross Profit</th>
+                    <th className="px-4 py-3 text-right">Expenses</th>
+                    <th className="px-4 py-3 text-right">Net Cash Income</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 font-mono">
+                  {financials.monthlyBreakdown.map((m) => (
+                    <tr key={m.key} className="hover:bg-[#F5F7F6]/70">
+                      <td className="px-4 py-2.5 font-sans font-bold text-[#132A24] whitespace-nowrap">{m.label}</td>
+                      <td className="px-4 py-2.5 text-right text-[#132A24]">{m.dispensed.toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-emerald-700">{fmt(m.salesRev)}</td>
+                      <td className="px-4 py-2.5 text-right text-sky-700 font-semibold">{fmt(m.dealerBills)}</td>
+                      <td className="px-4 py-2.5 text-right text-amber-700">{fmt(m.cogs)}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-[#132A24]">{fmt(m.monthGross)}</td>
+                      <td className="px-4 py-2.5 text-right text-rose-600">{fmt(m.expenses)}</td>
+                      <td className={`px-4 py-2.5 text-right font-extrabold ${m.monthCashIncome >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {fmt(m.monthCashIncome)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-[#F5F7F6] font-mono font-black text-[#132A24] border-t border-gray-200">
+                  <tr>
+                    <td className="px-4 py-3 font-sans">TOTAL</td>
+                    <td className="px-4 py-3 text-right">
+                      {(financials.registerUsedTotal + financials.posUnitsTotal).toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-800">{fmt(financials.totalRevenue)}</td>
+                    <td className="px-4 py-3 text-right text-sky-800">
+                      {fmt(financials.registerPurchaseTotal + financials.livePurchaseTotal)}
+                    </td>
+                    <td className="px-4 py-3 text-right text-amber-800">{fmt(financials.totalCogs)}</td>
+                    <td className="px-4 py-3 text-right">{fmt(financials.grossProfit)}</td>
+                    <td className="px-4 py-3 text-right text-rose-700">{fmt(financials.operatingExpensesTotal)}</td>
+                    <td className="px-4 py-3 text-right text-emerald-800">{fmt(financials.netCashSurplus)}</td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           </div>
         </div>

@@ -157,14 +157,49 @@ export default function OverviewPage() {
       medSellMap.set(r.medicine_id, prev);
     }
 
+    const batchCostMap = new Map<string, number>();
+    const medCostFallbackMap = new Map<string, number>();
+    for (const m of medicines) {
+      const unitCost = m.batches?.[0]?.purchase_price || 0;
+      medCostFallbackMap.set(m.id, unitCost || Number(((m.mrp || 0) * 0.72).toFixed(2)));
+      for (const b of m.batches || []) {
+        batchCostMap.set(b.id, b.purchase_price || unitCost);
+      }
+    }
+
     let posTotal = 0;
     for (const sale of sales) {
       const net = sale.net_amount || 0;
-      posTotal += net;
+      const ret = sale.returned_amount || 0;
+      const netAfterReturn = Math.max(0, net - ret);
+      posTotal += netAfterReturn;
+
+      let saleUnits = 0;
+      let saleCogs = 0;
+      for (const it of sale.items || []) {
+        const qty = it.quantity || 0;
+        const unitCost = batchCostMap.get(it.batch_id) ?? medCostFallbackMap.get(it.medicine_id) ?? 0;
+        saleUnits += qty;
+        saleCogs += qty * unitCost;
+
+        const prev = medSellMap.get(it.medicine_id) || { sell: 0, used: 0 };
+        prev.sell += it.total_amount || 0;
+        prev.used += qty;
+        medSellMap.set(it.medicine_id, prev);
+      }
+      if (ret > 0 && net > 0) {
+        saleCogs = Number((saleCogs * Math.max(0, netAfterReturn / net)).toFixed(2));
+      }
+
+      registerUsedTotal += saleUnits;
+      registerCogsTotal += saleCogs;
+
       const moKey = (sale.created_at || '').slice(0, 7);
       const bucket = byMonth.find((b) => b.key === moKey);
       if (bucket) {
-        bucket.sell += net;
+        bucket.sell += netAfterReturn;
+        bucket.used += saleUnits;
+        bucket.cogs += saleCogs;
       }
     }
     const totalSalesRevenue = registerSellTotal + posTotal;

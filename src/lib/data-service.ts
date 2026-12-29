@@ -11,7 +11,7 @@ const STORAGE_KEY_USERS = 'drrk_pharmacy_users';
 const STORAGE_KEY_MOVEMENTS = 'drrk_pharmacy_stock_movements';
 const STORAGE_KEY_SALES = 'drrk_pharmacy_sales';
 const STORAGE_KEY_DATASET_VERSION = 'drrk_dataset_version';
-const CURRENT_DATASET_VERSION = 'stock_register_2026_v5';
+const CURRENT_DATASET_VERSION = 'stock_register_2026_v6';
 
 function ensureCleanDatasetCache() {
   if (typeof window === 'undefined') return;
@@ -848,6 +848,7 @@ function buildLiveRegisterForMedicine(
         used_raw: '',
         used: 0,
         unit_cost: 0,
+        cogs_amount: 0,
         mrp: 0,
         bill_raw: '',
         bill_amount: 0,
@@ -897,6 +898,8 @@ function buildLiveRegisterForMedicine(
           ? mv.sell_amount
           : Number((usedAdd * (mv.mrp || row.mrp || 0)).toFixed(2));
       row.sell_amount = Number((row.sell_amount + sellAdd).toFixed(2));
+      const cogsAdd = usedAdd * (mv.unit_cost || row.unit_cost || 0);
+      row.cogs_amount = Number(((row.cogs_amount ?? (row.used - usedAdd) * (row.unit_cost || 0)) + cogsAdd).toFixed(2));
       if (row.sell_amount > 0) row.sell_raw = String(row.sell_amount);
 
       liveUsed += usedAdd;

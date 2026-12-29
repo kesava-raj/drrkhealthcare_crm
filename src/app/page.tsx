@@ -132,7 +132,7 @@ export default function OverviewPage() {
     const medSellMap = new Map<string, { sell: number; used: number }>();
 
     for (const r of registerEntries) {
-      const rowCogs = (r.used || 0) * (r.unit_cost || 0);
+      const rowCogs = r.cogs_amount !== undefined ? r.cogs_amount : (r.used || 0) * (r.unit_cost || 0);
       registerSellTotal += r.sell_amount || 0;
       registerUsedTotal += r.used || 0;
       registerBillTotal += r.bill_amount || 0;
@@ -453,6 +453,10 @@ export default function OverviewPage() {
                 {formatCompactCurrency(activeMonth.cogs)} med cost
               </span>
               <span className="text-gray-300">•</span>
+              <span className="font-mono font-bold text-[#132A24]">
+                {formatCompactCurrency(activeMonth.sell - activeMonth.cogs)} profit
+              </span>
+              <span className="text-gray-300">•</span>
               <span className="font-mono font-semibold text-gray-700">
                 {activeMonth.used.toLocaleString('en-IN')} used
               </span>
@@ -533,6 +537,7 @@ export default function OverviewPage() {
                     <th className="px-2.5 py-2 text-right">Sales (SELL)</th>
                     <th className="px-2.5 py-2 text-right">Dealer Paid (BILL)</th>
                     <th className="px-2.5 py-2 text-right">Med Cost (COGS)</th>
+                    <th className="px-2.5 py-2 text-right">Profit (P&amp;L)</th>
                     <th className="px-2.5 py-2 text-right hidden sm:table-cell">Rec + Free</th>
                     <th className="px-2.5 py-2 text-right rounded-r-lg">Used</th>
                   </tr>
@@ -558,6 +563,9 @@ export default function OverviewPage() {
                         <td className="px-2.5 py-1.5 text-right text-amber-700">
                           {formatCompactCurrency(b.cogs)}
                         </td>
+                        <td className="px-2.5 py-1.5 text-right font-bold text-[#132A24]">
+                          {formatCompactCurrency(b.sell - b.cogs)}
+                        </td>
                         <td className="px-2.5 py-1.5 text-right text-gray-600 hidden sm:table-cell">
                           {b.received.toLocaleString('en-IN')} + {Math.round(b.free).toLocaleString('en-IN')}
                         </td>
@@ -579,6 +587,9 @@ export default function OverviewPage() {
                     </td>
                     <td className="px-2.5 py-2 text-right text-amber-800">
                       {formatCompactCurrency(analytics.registerCogsTotal)}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-[#132A24]">
+                      {formatCompactCurrency(analytics.totalSalesRevenue - analytics.registerCogsTotal)}
                     </td>
                     <td className="px-2.5 py-2 text-right hidden sm:table-cell">
                       {analytics.registerReceivedTotal.toLocaleString('en-IN')} + {Math.round(analytics.registerFreeTotal).toLocaleString('en-IN')}

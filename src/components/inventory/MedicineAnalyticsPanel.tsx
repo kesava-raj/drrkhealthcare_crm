@@ -77,8 +77,8 @@ export default function MedicineAnalyticsPanel({
       totalFree += free;
       totalUsed += used;
 
-      // Approximate COGS for units used in this period using current known dealer rate
-      cogsUsed += used * (unitRate || 0);
+      // Exact BILL-weighted COGS for units used in this period
+      cogsUsed += row.cogs_amount !== undefined ? row.cogs_amount : used * (unitRate || 0);
 
       runningBal = Math.max(0, runningBal + rec + free - used);
       const effectiveBal =

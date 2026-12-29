@@ -106,6 +106,7 @@ export interface RegisterLedgerEntry {
   used_raw?: string;
   used: number;
   unit_cost: number;
+  cogs_amount?: number;
   mrp: number;
   bill_raw?: string;
   bill_amount: number;

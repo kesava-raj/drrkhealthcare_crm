@@ -194,7 +194,7 @@ export default function AccountsRegisterPage() {
       const sell = r.sell_amount || 0;
       const bill = r.bill_amount || 0;
       const used = r.used || 0;
-      const cogs = used * (r.unit_cost || 0);
+      const cogs = r.cogs_amount !== undefined ? r.cogs_amount : used * (r.unit_cost || 0);
       registerSalesTotal += sell;
       registerPurchaseTotal += bill;
       registerUsedTotal += used;

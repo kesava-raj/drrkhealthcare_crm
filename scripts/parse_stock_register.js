@@ -480,15 +480,57 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
 
       const batchNumber = `SR-${sheetName.replace('Sheet', 'S')}-${String(i + 1).padStart(3, '0')}`;
 
-      // Build stock movements chronologically and date-wise register rows for this item
+      // Build stock movements chronologically and date-wise register rows with weighted average BILL cost
       const movements = [];
       const registerEntries = [];
       let runningBal = 0;
       let moveSeq = 0;
+      let poolQty = 0;
+      let poolVal = 0;
+      let lastEffectiveCost = latestUnitCost;
 
       for (const m of monthlyRecords) {
         const totalIn = m.received + m.free;
         const rowRunningBefore = runningBal;
+        const inCost =
+          m.billAmount > 0
+            ? m.billAmount
+            : totalIn > 0
+              ? m.received * (m.unitCost || lastEffectiveCost)
+              : 0;
+
+        if (totalIn > 0) {
+          poolQty += totalIn;
+          poolVal += inCost;
+          if (poolQty > 0 && poolVal > 0) {
+            lastEffectiveCost = poolVal / poolQty;
+          }
+        } else if (m.billAmount > 0) {
+          poolVal += m.billAmount;
+          if (poolQty > 0) {
+            lastEffectiveCost = poolVal / poolQty;
+          }
+        }
+
+        const avgCost = poolQty > 0 && poolVal > 0
+          ? poolVal / poolQty
+          : (m.unitCost || lastEffectiveCost || 0);
+
+        let rowCogs = 0;
+        if (m.used > 0) {
+          if (poolQty >= m.used && poolQty > 0) {
+            rowCogs = m.used * avgCost;
+            poolVal = Math.max(0, poolVal - rowCogs);
+            poolQty -= m.used;
+          } else if (poolQty > 0) {
+            rowCogs = poolVal;
+            poolVal = 0;
+            poolQty = 0;
+          } else {
+            rowCogs = m.used * (lastEffectiveCost || m.unitCost || 0);
+          }
+        }
+
         if (totalIn > 0) {
           moveSeq++;
           runningBal += totalIn;
@@ -524,6 +566,13 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
           });
         }
         const computedRowBal = m.balance !== null ? m.balance : runningBal;
+        const effectiveRowUnitCost =
+          m.used > 0
+            ? Number((rowCogs / m.used).toFixed(2))
+            : totalIn > 0 && inCost > 0
+              ? Number((inCost / totalIn).toFixed(2))
+              : m.unitCost;
+
         registerEntries.push({
           medicine_id: medicineId,
           month: m.monthDisplay,
@@ -539,7 +588,8 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
           free: m.free,
           used_raw: m.usedRaw,
           used: m.used,
-          unit_cost: m.unitCost,
+          unit_cost: effectiveRowUnitCost,
+          cogs_amount: Number(rowCogs.toFixed(2)),
           mrp: m.unitMrp,
           bill_raw: m.billRaw,
           bill_amount: m.billAmount,
@@ -551,6 +601,11 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
           closing_value: m.closingValue,
         });
       }
+
+      const closingEffectivePurchasePrice =
+        finalBalance > 0 && poolVal > 0
+          ? Number((poolVal / finalBalance).toFixed(2))
+          : Number((lastEffectiveCost || latestUnitCost).toFixed(2));
 
       // If final register balance differs from running sum (e.g. RETURN or opening balance), record adjustment
       if (isReturned && runningBal > 0) {
@@ -646,7 +701,7 @@ function parseStockRegister(excelPath = DEFAULT_EXCEL_PATH) {
           batch_number: batchNumber,
           expiry_date: '2028-06-30',
           quantity: finalBalance,
-          purchase_price: latestUnitCost,
+          purchase_price: closingEffectivePurchasePrice,
           mrp: effectiveMrp,
           supplier_id: null,
           storage_location: SHEET_LOCATIONS[sheetName] || sheetName,

@@ -162,23 +162,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => (
     <div className="flex flex-col h-full text-white select-none">
       {/* Brand Row */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-4">
+      <div className="flex items-center justify-between px-4 pt-5 pb-4 gap-2">
         <Link
           href="/"
           onClick={() => isMobile && setMobileOpen(false)}
           className="flex items-center gap-2.5 min-w-0"
         >
-          <div className="w-9 h-9 rounded-xl bg-[#D9F378] flex items-center justify-center text-[#132A24] font-black shadow-xs shrink-0">
-            <Plus className="w-5 h-5 stroke-[3]" />
-          </div>
-          {(!collapsed || isMobile) && (
-            <div className="min-w-0">
-              <span className="text-lg font-extrabold tracking-tight text-white block leading-none">
-                DRRK Care
-              </span>
-              <span className="text-[10px] text-[#9EB3AC] font-medium block mt-0.5 truncate">
-                Pharmacy CRM
-              </span>
+          {collapsed && !isMobile ? (
+            <img
+              src="/images/drrk-icon.png"
+              alt="Dr.RK Health Care"
+              className="w-9 h-9 rounded-xl bg-white p-0.5 object-contain shadow-xs shrink-0"
+            />
+          ) : (
+            <div className="bg-white rounded-xl px-2.5 py-1.5 shadow-xs flex items-center">
+              <img
+                src="/images/drrk-logo.jpg"
+                alt="Dr.RK Health Care"
+                className="h-8 w-auto max-w-[152px] object-contain"
+              />
             </div>
           )}
         </Link>
@@ -415,9 +417,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </h1>
                 <p className="text-xs text-gray-400 font-medium truncate">{meta.subtitle}</p>
               </div>
-              <div className="sm:hidden min-w-0">
+              <div className="sm:hidden flex items-center gap-2 min-w-0">
+                <img
+                  src="/images/drrk-icon.png"
+                  alt="Dr.RK Health Care"
+                  className="w-6 h-6 rounded-md object-contain shrink-0"
+                />
                 <span className="text-sm font-extrabold text-[#132A24] truncate block">
-                  DRRK Care
+                  Dr.RK Health Care
                 </span>
               </div>
             </div>

@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { INITIAL_TEST_PROFILES } from '@/lib/mockData';
 import {
-  Plus,
   Mail,
   Lock,
   Eye,
@@ -63,11 +62,12 @@ export default function LoginPage() {
             className="w-full h-full object-cover object-center"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#132A24]/45 via-transparent to-transparent" />
-          <div className="absolute top-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#132A24]/80 backdrop-blur-xs border border-white/15 text-white">
-            <span className="w-5 h-5 rounded-md bg-[#D9F378] text-[#132A24] flex items-center justify-center">
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            </span>
-            <span className="text-xs font-black tracking-tight">DRRK Care</span>
+          <div className="absolute top-4 left-4 flex items-center px-2.5 py-1 rounded-xl bg-white/95 backdrop-blur-xs shadow-md">
+            <img
+              src="/images/drrk-logo.jpg"
+              alt="Dr.RK Health Care"
+              className="h-7 w-auto object-contain"
+            />
           </div>
         </div>
 
@@ -76,14 +76,13 @@ export default function LoginPage() {
           <div className="w-full max-w-sm mx-auto space-y-5">
             {/* Brand & Heading */}
             <div className="space-y-3">
-              <div className="hidden lg:inline-flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-[#D9F378] text-[#132A24] flex items-center justify-center shadow-2xs">
-                  <Plus className="w-5 h-5 stroke-[3]" />
-                </span>
-                <span className="text-sm font-black tracking-tight text-[#132A24]">
-                  DRRK Care
-                </span>
-                <span className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+              <div className="hidden lg:flex flex-wrap items-center gap-2.5">
+                <img
+                  src="/images/drrk-logo.jpg"
+                  alt="Dr.RK Health Care"
+                  className="h-11 w-auto object-contain"
+                />
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold">
                   <ShieldCheck className="w-3 h-3" />
                   {isConfigured ? 'Supabase Auth' : 'Local Mode'}
                 </span>

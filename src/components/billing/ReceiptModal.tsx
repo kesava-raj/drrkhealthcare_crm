@@ -55,6 +55,11 @@ export default function ReceiptModal({ isOpen, onClose, sale, onNewSale }: Recei
             
             {/* Pharmacy Branding Header */}
             <div className="text-center border-b border-gray-300 pb-4 mb-4">
+              <img
+                src="/images/drrk-logo.jpg"
+                alt="Dr.RK Health Care"
+                className="h-12 w-auto mx-auto mb-2 object-contain"
+              />
               <h2 className="text-lg font-black text-gray-900 tracking-tight uppercase">
                 {settings.pharmacyName || 'DRRK Healthcare Pharmacy'}
               </h2>

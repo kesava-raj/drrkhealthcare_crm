@@ -59,6 +59,7 @@ export default function AccountsRegisterPage() {
   const [journals, setJournals] = useState<JournalEntry[]>([]);
 
   const [txSearch, setTxSearch] = useState('');
+  const [selectedSheetMonth, setSelectedSheetMonth] = useState<string>('2026-03');
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [journalModalOpen, setJournalModalOpen] = useState(false);
 
@@ -112,6 +113,7 @@ export default function AccountsRegisterPage() {
   }, []);
 
   const financials = useMemo(() => {
+    const medSheetMap = new Map<string, string>();
     const batchCostMap = new Map<string, number>();
     const medCostFallbackMap = new Map<string, number>();
     let costValue = 0;
@@ -121,6 +123,7 @@ export default function AccountsRegisterPage() {
       const unitCost = m.batches?.[0]?.purchase_price || 0;
       costValue += qty * unitCost;
       retailValue += qty * (m.mrp || 0);
+      medSheetMap.set(m.id, m.batches?.[0]?.storage_location || m.category || 'Other');
       medCostFallbackMap.set(m.id, unitCost || Number(((m.mrp || 0) * 0.72).toFixed(2)));
       for (const b of m.batches || []) {
         batchCostMap.set(b.id, b.purchase_price || unitCost);
@@ -189,6 +192,7 @@ export default function AccountsRegisterPage() {
     let registerSalesTotal = 0;
     let registerCogsTotal = 0;
     let registerUsedTotal = 0;
+    const sheetMap = new Map<string, { sheet: string; sell: number; bill: number; cogs: number; used: number }>();
 
     for (const r of regEntries) {
       const sell = r.sell_amount || 0;
@@ -200,14 +204,27 @@ export default function AccountsRegisterPage() {
       registerUsedTotal += used;
       registerCogsTotal += cogs;
 
-      const bucket = ensureMonthBucket(monthMap, (r.start_date || '').slice(0, 7));
+      const moKey = (r.start_date || '').slice(0, 7);
+      const bucket = ensureMonthBucket(monthMap, moKey);
       if (bucket) {
         bucket.registerSales += sell;
         bucket.registerBills += bill;
         bucket.registerCogs += cogs;
         bucket.registerUsed += used;
       }
+
+      if (selectedSheetMonth === 'ALL' || moKey === selectedSheetMonth) {
+        const sheetName = medSheetMap.get(r.medicine_id) || 'Other';
+        const sb = sheetMap.get(sheetName) || { sheet: sheetName, sell: 0, bill: 0, cogs: 0, used: 0 };
+        sb.sell += sell;
+        sb.bill += bill;
+        sb.cogs += cogs;
+        sb.used += used;
+        sheetMap.set(sheetName, sb);
+      }
     }
+
+    const sheetBreakdown = Array.from(sheetMap.values()).sort((a, b) => a.sheet.localeCompare(b.sheet));
 
     let posGrossRevenue = 0;
     let posReturns = 0;
@@ -378,8 +395,9 @@ export default function AccountsRegisterPage() {
       netProfit,
       netMarginPct,
       monthlyBreakdown,
+      sheetBreakdown,
     };
-  }, [medicines, sales, purchases, expenses, movements]);
+  }, [medicines, sales, purchases, expenses, movements, selectedSheetMonth]);
 
   if (!canViewAccounts) {
     return (
@@ -828,7 +846,13 @@ export default function AccountsRegisterPage() {
                 </thead>
                 <tbody className="divide-y divide-gray-100 font-mono">
                   {financials.monthlyBreakdown.map((m) => (
-                    <tr key={m.key} className="hover:bg-[#F5F7F6]/70">
+                    <tr
+                      key={m.key}
+                      onClick={() => setSelectedSheetMonth(m.key)}
+                      className={`cursor-pointer transition ${
+                        selectedSheetMonth === m.key ? 'bg-[#D9F378]/25 font-bold' : 'hover:bg-[#F5F7F6]/70'
+                      }`}
+                    >
                       <td className="px-4 py-2.5 font-sans font-bold text-[#132A24] whitespace-nowrap">{m.label}</td>
                       <td className="px-4 py-2.5 text-right text-[#132A24]">{m.dispensed.toLocaleString('en-IN')}</td>
                       <td className="px-4 py-2.5 text-right font-bold text-emerald-700">{fmt(m.salesRev)}</td>
@@ -856,6 +880,78 @@ export default function AccountsRegisterPage() {
                     <td className="px-4 py-3 text-right">{fmt(financials.grossProfit)}</td>
                     <td className="px-4 py-3 text-right text-rose-700">{fmt(financials.operatingExpensesTotal)}</td>
                     <td className="px-4 py-3 text-right text-emerald-800">{fmt(financials.netCashSurplus)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* Sheet-by-Sheet Register Breakdown for Selected Month */}
+          <div className="bg-white rounded-2xl border border-gray-200/70 shadow-2xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#132A24]">
+                  Excel Sheet-by-Sheet Proof ({selectedSheetMonth === 'ALL' ? 'All Months' : selectedSheetMonth})
+                </h2>
+                <p className="text-xs text-gray-400">
+                  Click any month above or choose here to inspect how Sheets 1–6 sum to that month&apos;s total
+                </p>
+              </div>
+              <select
+                value={selectedSheetMonth}
+                onChange={(e) => setSelectedSheetMonth(e.target.value)}
+                className="px-3 py-1.5 rounded-full bg-[#F5F7F6] border border-gray-200 text-xs font-bold text-[#132A24]"
+              >
+                <option value="ALL">All Months (Mar–Dec 2026)</option>
+                {financials.monthlyBreakdown.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#EFF2F1] text-gray-600 font-bold uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Excel Workbook Sheet</th>
+                    <th className="px-4 py-3 text-right">Dispensed</th>
+                    <th className="px-4 py-3 text-right">Sales (SELL)</th>
+                    <th className="px-4 py-3 text-right">Dealer Paid (BILL)</th>
+                    <th className="px-4 py-3 text-right">Med Cost (COGS)</th>
+                    <th className="px-4 py-3 text-right">Gross Profit (P&amp;L)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 font-mono">
+                  {financials.sheetBreakdown.map((s) => (
+                    <tr key={s.sheet} className="hover:bg-[#F5F7F6]/70">
+                      <td className="px-4 py-2.5 font-sans font-bold text-[#132A24]">{s.sheet}</td>
+                      <td className="px-4 py-2.5 text-right">{s.used.toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-emerald-700">{fmt(s.sell)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-sky-700">{fmt(s.bill)}</td>
+                      <td className="px-4 py-2.5 text-right text-amber-700">{fmt(s.cogs)}</td>
+                      <td className="px-4 py-2.5 text-right font-bold text-[#132A24]">{fmt(s.sell - s.cogs)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-[#F5F7F6] font-mono font-black text-[#132A24] border-t border-gray-200">
+                  <tr>
+                    <td className="px-4 py-3 font-sans">COMBINED SHEETS TOTAL</td>
+                    <td className="px-4 py-3 text-right">
+                      {financials.sheetBreakdown.reduce((a, s) => a + s.used, 0).toLocaleString('en-IN')}
+                    </td>
+                    <td className="px-4 py-3 text-right text-emerald-800">
+                      {fmt(financials.sheetBreakdown.reduce((a, s) => a + s.sell, 0))}
+                    </td>
+                    <td className="px-4 py-3 text-right text-sky-800">
+                      {fmt(financials.sheetBreakdown.reduce((a, s) => a + s.bill, 0))}
+                    </td>
+                    <td className="px-4 py-3 text-right text-amber-800">
+                      {fmt(financials.sheetBreakdown.reduce((a, s) => a + s.cogs, 0))}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {fmt(financials.sheetBreakdown.reduce((a, s) => a + (s.sell - s.cogs), 0))}
+                    </td>
                   </tr>
                 </tfoot>
               </table>

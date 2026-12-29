@@ -81,12 +81,13 @@ export default function MedicineDetailModal({
   const [adjustFreeQty, setAdjustFreeQty] = useState('');
   const [adjustUnitCost, setAdjustUnitCost] = useState('');
   const [adjustMrp, setAdjustMrp] = useState('');
-  const [adjustDate, setAdjustDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [adjustDate, setAdjustDate] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [isSubmittingAdjust, setIsSubmittingAdjust] = useState(false);
 
   useEffect(() => {
     if (isOpen && medicine) {
+      setAdjustDate((prev) => prev || new Date().toISOString().slice(0, 10));
       setAdjustUnitCost(String(medicine.batches?.[0]?.purchase_price || ''));
       setAdjustMrp(String(medicine.mrp || ''));
       loadMovementLedger();
@@ -148,6 +149,35 @@ export default function MedicineDetailModal({
       await onDeleteBatch(batchId);
       onRefresh();
       loadMovementLedger();
+    }
+  };
+
+  const handleDisposeExpiredBatch = async (batch: Batch) => {
+    if (!canEditInventory || batch.quantity <= 0) return;
+    if (
+      !confirm(
+        `Dispose expired Batch ${batch.batch_number} (${batch.quantity} packs)? This zeroes out the batch and logs an expired stock write-off.`
+      )
+    ) {
+      return;
+    }
+    const res = await recordStockMovement({
+      medicine_id: medicine.id,
+      batch_id: batch.id,
+      movement_type: 'expired_disposal',
+      quantity_change: -batch.quantity,
+      movement_date: new Date().toISOString().slice(0, 10),
+      unit_cost: batch.purchase_price || 0,
+      mrp: batch.mrp || medicine.mrp || 0,
+      reason: `Expired batch disposal (Batch ${batch.batch_number}, Exp ${batch.expiry_date})`,
+      created_by: user?.id,
+      user_name: user?.full_name || 'Staff',
+    });
+    if (res.success) {
+      onRefresh();
+      loadMovementLedger();
+    } else {
+      alert(res.error || 'Failed to dispose expired batch');
     }
   };
 
@@ -471,6 +501,16 @@ export default function MedicineDetailModal({
                               </div>
 
                               <div className="flex items-center gap-1 pl-2">
+                                {canEditInventory && isExpired && batch.quantity > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDisposeExpiredBatch(batch)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold transition mr-1"
+                                    title="Dispose expired stock and write off loss"
+                                  >
+                                    Dispose
+                                  </button>
+                                )}
                                 {canEditInventory && (
                                   <button
                                     type="button"
@@ -758,16 +798,22 @@ export default function MedicineDetailModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
-                    {adjustType === 'purchase' ? 'Received Qty' : adjustType === 'sale' ? 'Used / Sold Qty' : 'Quantity'}{' '}
+                    {adjustType === 'purchase'
+                      ? 'Received Qty'
+                      : adjustType === 'sale'
+                      ? 'Used / Sold Qty'
+                      : adjustType === 'adjustment'
+                      ? 'Variance Qty (+/-)'
+                      : 'Quantity'}{' '}
                     <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="number"
-                    min="0"
+                    min={adjustType === 'adjustment' ? undefined : 0}
                     required
                     value={adjustQty}
                     onChange={(e) => setAdjustQty(e.target.value)}
-                    placeholder="Units"
+                    placeholder={adjustType === 'adjustment' ? '-2 or +3' : 'Units'}
                     className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:outline-hidden font-mono text-gray-900 bg-white"
                   />
                 </div>

@@ -62,7 +62,7 @@ function setLocal<T>(key: string, value: T) {
   }
 }
 
-function notifyDataUpdated() {
+export function notifyDataUpdated() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('drrk-data-updated'));
   }

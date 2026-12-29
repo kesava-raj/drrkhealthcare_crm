@@ -157,6 +157,9 @@ export interface Sale {
   discount_amount: number;
   tax_amount: number;
   net_amount: number;
+  paid_amount?: number;
+  returned_amount?: number;
+  payment_status?: 'paid' | 'partial' | 'credit';
   payment_method: 'cash' | 'card' | 'upi' | 'credit';
   created_by?: string | null;
   is_active: boolean;
@@ -165,6 +168,66 @@ export interface Sale {
   // joined fields
   items?: SaleItem[];
   created_by_name?: string;
+}
+
+export interface PurchaseBillItem {
+  id?: string;
+  purchase_id?: string;
+  medicine_id?: string | null;
+  medicine_name: string;
+  batch_number?: string;
+  expiry_date?: string;
+  quantity: number;
+  free_quantity?: number;
+  unit_cost: number;
+  mrp?: number;
+  tax_percentage: number;
+  total_amount: number;
+}
+
+export interface PurchaseBill {
+  id: string;
+  invoice_number: string;
+  supplier_id: string;
+  supplier_name?: string;
+  invoice_date: string;
+  due_date?: string | null;
+  total_amount: number;
+  tax_amount: number;
+  paid_amount: number;
+  payment_status: 'pending' | 'partial' | 'paid';
+  payment_method?: 'cash' | 'bank' | 'upi' | 'credit';
+  notes?: string | null;
+  items?: PurchaseBillItem[];
+  created_by?: string | null;
+  created_by_name?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export type ExpenseCategory =
+  | 'Store Rent'
+  | 'Electricity & Cold Chain'
+  | 'Staff Salaries'
+  | 'Packaging & Supplies'
+  | 'Transport & Courier'
+  | 'Maintenance & Repairs'
+  | 'Miscellaneous';
+
+export interface StoreExpense {
+  id: string;
+  expense_date: string;
+  category: ExpenseCategory;
+  account_code: string;
+  vendor_name?: string | null;
+  description: string;
+  amount: number;
+  payment_method: 'cash' | 'upi' | 'bank';
+  reference_no?: string | null;
+  created_by?: string | null;
+  created_by_name?: string;
+  is_active: boolean;
+  created_at: string;
 }
 
 export interface SaleItem {
@@ -198,7 +261,7 @@ export interface LedgerAccount {
 export interface JournalEntry {
   id: string;
   entry_date: string;
-  reference_type: 'sale' | 'purchase' | 'manual' | 'expense' | 'payment' | 'reversal';
+  reference_type: 'sale' | 'purchase' | 'manual' | 'expense' | 'payment' | 'reversal' | 'return' | 'adjustment' | 'disposal';
   reference_id?: string | null;
   description: string;
   total_amount: number;

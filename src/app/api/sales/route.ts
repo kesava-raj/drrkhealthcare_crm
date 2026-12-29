@@ -12,7 +12,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Supabase admin client not initialized' }, { status: 500 });
     }
 
-    let query = supabase
+    const { data: salesData, error } = await supabase
       .from('sales')
       .select(`
         id,
@@ -46,14 +46,52 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false })
       .limit(limit);
 
-    if (search) {
-      query = query.or(`bill_number.ilike.%${search}%,customer_name.ilike.%${search}%,customer_phone.ilike.%${search}%`);
+    let data = salesData;
+    let finalError = error;
+
+    // Fetch optional ERP columns if migration has been applied
+    if (!error && search) {
+      let filteredQuery = supabase
+        .from('sales')
+        .select(`
+          id,
+          bill_number,
+          customer_name,
+          customer_phone,
+          doctor_name,
+          total_amount,
+          discount_amount,
+          tax_amount,
+          net_amount,
+          payment_method,
+          created_by,
+          is_active,
+          created_at,
+          profiles ( full_name ),
+          sale_items (
+            id,
+            sale_id,
+            medicine_id,
+            batch_id,
+            quantity,
+            unit_price,
+            mrp,
+            tax_percentage,
+            total_amount,
+            medicines ( name ),
+            batches ( batch_number, expiry_date )
+          )
+        `)
+        .or(`bill_number.ilike.%${search}%,customer_name.ilike.%${search}%,customer_phone.ilike.%${search}%`)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      const retry = await filteredQuery;
+      data = retry.data;
+      finalError = retry.error;
     }
 
-    const { data, error } = await query;
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (finalError) {
+      return NextResponse.json({ error: finalError.message }, { status: 500 });
     }
 
     // Format results
@@ -67,6 +105,9 @@ export async function GET(request: Request) {
       discount_amount: Number(sale.discount_amount),
       tax_amount: Number(sale.tax_amount),
       net_amount: Number(sale.net_amount),
+      paid_amount: sale.paid_amount !== undefined ? Number(sale.paid_amount) : sale.payment_method === 'credit' ? 0 : Number(sale.net_amount),
+      returned_amount: Number(sale.returned_amount || 0),
+      payment_status: sale.payment_status || (sale.payment_method === 'credit' ? 'credit' : 'paid'),
       payment_method: sale.payment_method,
       created_by: sale.created_by,
       created_by_name: sale.profiles?.full_name || 'Counter Staff',
@@ -294,8 +335,9 @@ export async function POST(request: Request) {
       const accMap = new Map<string, string>();
       (accounts || []).forEach((a: any) => accMap.set(a.account_code, a.id));
 
-      // Determine payment account: 1001 (Cash) or 1002 (Bank for card/upi)
-      const paymentAccCode = (payment_method === 'cash') ? '1001' : '1002';
+      // Determine payment account: 1001 (Cash), 1020 (Accounts Receivable for Credit), or 1002 (Bank/UPI/Card)
+      const paymentAccCode =
+        payment_method === 'cash' ? '1001' : payment_method === 'credit' ? '1020' : '1002';
       const paymentAccId = accMap.get(paymentAccCode) || accMap.get('1001');
       const salesRevAccId = accMap.get('4001'); // Medicine Sales Revenue
       const gstPayableAccId = accMap.get('2010'); // GST Output Tax Payable
@@ -398,6 +440,167 @@ export async function POST(request: Request) {
       },
       bill_number: billNumber,
     });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Server error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const { action, sale_id, user_id = null, user_name = 'Counter Staff' } = body;
+
+    if (!sale_id || !action) {
+      return NextResponse.json({ error: 'Missing sale_id or action' }, { status: 400 });
+    }
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      return NextResponse.json({ error: 'Supabase admin client not initialized' }, { status: 500 });
+    }
+
+    const { data: sale, error: findErr } = await supabase
+      .from('sales')
+      .select('*')
+      .eq('id', sale_id)
+      .single();
+
+    if (findErr || !sale) {
+      return NextResponse.json({ error: 'Sale bill not found' }, { status: 404 });
+    }
+
+    if (action === 'collect_payment') {
+      const { amount, payment_method = 'cash' } = body;
+      const collectAmt = Number(parseFloat(amount || 0).toFixed(2));
+      if (collectAmt <= 0) {
+        return NextResponse.json({ error: 'Collection amount must be positive' }, { status: 400 });
+      }
+
+      const currentPaid =
+        (sale as any).paid_amount !== undefined
+          ? Number((sale as any).paid_amount)
+          : sale.payment_method === 'credit'
+          ? 0
+          : Number(sale.net_amount);
+      const maxDue = Math.max(0, Number(sale.net_amount) - Number((sale as any).returned_amount || 0));
+      const nextPaid = Math.min(maxDue, Number((currentPaid + collectAmt).toFixed(2)));
+      const nextStatus = nextPaid >= maxDue ? 'paid' : nextPaid > 0 ? 'partial' : 'credit';
+
+      const { error: updErr } = await supabase
+        .from('sales')
+        .update({
+          paid_amount: nextPaid,
+          payment_status: nextStatus,
+          payment_method: nextPaid >= maxDue ? payment_method : sale.payment_method,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', sale_id);
+
+      if (updErr && (updErr.message.includes('column') || updErr.message.includes('schema cache'))) {
+        if (nextPaid >= maxDue) {
+          await supabase.from('sales').update({ payment_method }).eq('id', sale_id);
+        }
+      } else if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      }
+
+      try {
+        const { data: accounts } = await supabase.from('ledger_accounts').select('id, account_code');
+        const accMap = new Map<string, string>();
+        (accounts || []).forEach((a: any) => accMap.set(a.account_code, a.id));
+        const cashOrBankId = accMap.get(payment_method === 'cash' ? '1001' : '1002') || accMap.get('1001');
+        const arId = accMap.get('1020') || accMap.get('4001');
+        if (cashOrBankId && arId) {
+          const { data: je } = await supabase
+            .from('journal_entries')
+            .insert({
+              entry_date: new Date().toISOString().slice(0, 10),
+              reference_type: 'payment',
+              reference_id: sale_id,
+              description: `Credit Collection for Bill #${sale.bill_number} (${payment_method.toUpperCase()})`,
+              total_amount: collectAmt,
+              created_by: user_id,
+            })
+            .select()
+            .single();
+          if (je?.id) {
+            await supabase.from('journal_entry_lines').insert([
+              { entry_id: je.id, account_id: cashOrBankId, debit: collectAmt, credit: 0 },
+              { entry_id: je.id, account_id: arId, debit: 0, credit: collectAmt },
+            ]);
+          }
+        }
+      } catch {
+        // non-fatal
+      }
+
+      return NextResponse.json({ success: true, paid_amount: nextPaid, payment_status: nextStatus });
+    }
+
+    if (action === 'return_items') {
+      const { items = [], reason = 'Patient medicine return' } = body;
+      if (!Array.isArray(items) || items.length === 0) {
+        return NextResponse.json({ error: 'Select at least one item to return' }, { status: 400 });
+      }
+
+      let refundTotal = 0;
+      for (const it of items) {
+        const qty = parseInt(it.quantity, 10) || 0;
+        if (qty <= 0) continue;
+        const unitPrice = Number(it.unit_price || 0);
+        const taxRate = Number(it.tax_percentage || 0);
+        const lineSub = qty * unitPrice;
+        const lineTax = (lineSub * taxRate) / 100;
+        refundTotal += lineSub + lineTax;
+
+        const { data: batch } = await supabase
+          .from('batches')
+          .select('id, quantity')
+          .eq('id', it.batch_id)
+          .single();
+
+        if (batch) {
+          const nextQty = Number(batch.quantity || 0) + qty;
+          await supabase.from('batches').update({ quantity: nextQty }).eq('id', it.batch_id);
+          await supabase.from('stock_movements').insert({
+            medicine_id: it.medicine_id,
+            batch_id: it.batch_id,
+            movement_type: 'return',
+            quantity_change: qty,
+            balance_after: nextQty,
+            reason: `${reason} (Bill #${sale.bill_number})`,
+            reference_id: sale_id,
+            created_by: user_id,
+          });
+        }
+      }
+
+      const roundedRefund = Number(refundTotal.toFixed(2));
+      const nextReturned = Number(((sale as any).returned_amount || 0) + roundedRefund);
+      await supabase
+        .from('sales')
+        .update({ returned_amount: nextReturned, updated_at: new Date().toISOString() })
+        .eq('id', sale_id)
+        .then(() => null, () => null);
+
+      try {
+        await supabase.from('audit_log').insert({
+          table_name: 'sales',
+          record_id: sale_id,
+          action: 'UPDATE',
+          new_data: { return_refund: roundedRefund, reason, bill_number: sale.bill_number },
+          changed_by: user_id,
+          changed_by_name: user_name,
+        });
+      } catch {
+        // non-fatal
+      }
+
+      return NextResponse.json({ success: true, refunded_amount: roundedRefund });
+    }
+
+    return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Server error';
     return NextResponse.json({ error: message }, { status: 500 });

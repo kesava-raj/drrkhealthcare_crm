@@ -31,13 +31,15 @@ import {
   Plus,
   CheckCircle2,
   FileSpreadsheet,
+  Truck,
 } from 'lucide-react';
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/': { title: 'Overview', subtitle: 'Pharmacy summary, sales & stock analytics' },
   '/inventory': { title: 'Product List', subtitle: "Let's check your pharmacy inventory today" },
   '/stock-entry': { title: 'Stock Entry', subtitle: 'Restock existing medicines or add new medicines to live inventory' },
-  '/billing': { title: 'Orders & POS Billing', subtitle: 'FEFO counter billing & recent invoices' },
+  '/purchases': { title: 'Purchases & Suppliers', subtitle: 'Distributor bills, payable dues & low-stock reorder orders' },
+  '/billing': { title: 'Orders & POS Billing', subtitle: 'FEFO counter billing, credit dues & returns' },
   '/audit': { title: 'Stock Ledger & Audit', subtitle: 'Date-wise stock movements & audit trail' },
   '/accounts': { title: 'Accounts & Payments', subtitle: 'Chart of accounts, stock valuation & payments' },
   '/users': { title: 'Staff & Access Control', subtitle: 'Manage pharmacy team roles & permissions' },
@@ -116,6 +118,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       { label: 'Overview', href: '/', icon: LayoutGrid, show: true },
       { label: 'Products', href: '/inventory', icon: Package, show: true },
       { label: 'Stock Entry', href: '/stock-entry', icon: FileSpreadsheet, show: true },
+      { label: 'Purchases', href: '/purchases', icon: Truck, show: true },
       { label: 'POS & Orders', href: '/billing', icon: ShoppingCart, show: true },
       { label: 'Stock Ledger', href: '/audit', icon: History, show: canViewAudit },
       { label: 'Accounts', href: '/accounts', icon: BookOpen, show: canViewAccounts },

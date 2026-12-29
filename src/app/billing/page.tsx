@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { Medicine, Batch, Sale } from '@/types/database';
 import { fetchMedicines, fetchSales, recordSale, subscribeToRealtimeUpdates } from '@/lib/data-service';
+import { collectSalePayment, recordSaleReturn } from '@/lib/erp-service';
 import ReceiptModal from '@/components/billing/ReceiptModal';
 import {
   ShoppingCart,
@@ -30,6 +31,7 @@ import {
   Printer,
   MoreVertical,
   Download,
+  RotateCcw,
 } from 'lucide-react';
 
 interface CartItem {
@@ -48,7 +50,13 @@ export default function BillingPOSPage() {
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [recentSales, setRecentSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeView, setActiveView] = useState<'pos' | 'orders'>('pos');
+  const [activeView, setActiveView] = useState<'pos' | 'orders' | 'dues'>('pos');
+  const [collectingSale, setCollectingSale] = useState<Sale | null>(null);
+  const [collectAmt, setCollectAmt] = useState('');
+  const [collectMethod, setCollectMethod] = useState<'cash' | 'upi' | 'card'>('cash');
+  const [returningSale, setReturningSale] = useState<Sale | null>(null);
+  const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
+  const [returnReason, setReturnReason] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -134,12 +142,47 @@ export default function BillingPOSPage() {
 
   const orderMetrics = useMemo(() => {
     const totalOrders = recentSales.length;
-    const totalRevenue = recentSales.reduce((s, o) => s + (o.net_amount || 0), 0);
-    const paidOrders = recentSales.filter((o) => o.payment_method !== 'credit').length;
-    const creditOrders = recentSales.filter((o) => o.payment_method === 'credit').length;
+    const totalRevenue = recentSales.reduce((s, o) => s + (o.net_amount || 0) - (o.returned_amount || 0), 0);
+    const getPaid = (o: Sale) => o.paid_amount ?? (o.payment_method === 'credit' ? 0 : o.net_amount);
+    const getDue = (o: Sale) => Math.max(0, (o.net_amount || 0) - (o.returned_amount || 0) - getPaid(o));
+    const paidOrders = recentSales.filter((o) => getDue(o) <= 0.01).length;
+    const creditOrders = recentSales.filter((o) => getDue(o) > 0.01).length;
+    const totalCreditDue = recentSales.reduce((s, o) => s + getDue(o), 0);
     const availableSkus = medicines.filter((m) => (m.total_stock || 0) > 0).length;
-    return { totalOrders, totalRevenue, paidOrders, creditOrders, availableSkus };
+    return { totalOrders, totalRevenue, paidOrders, creditOrders, totalCreditDue, availableSkus };
   }, [recentSales, medicines]);
+
+  const customerLedger = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; phone: string; bills: number; billed: number; paid: number; due: number; lastDate: string }
+    >();
+    for (const s of recentSales) {
+      const name = (s.customer_name || 'Counter Patient').trim();
+      const phone = (s.customer_phone || '').trim();
+      const key = `${name.toLowerCase()}::${phone}`;
+      const netAfterReturn = Math.max(0, (s.net_amount || 0) - (s.returned_amount || 0));
+      const paid = s.paid_amount ?? (s.payment_method === 'credit' ? 0 : s.net_amount);
+      const due = Math.max(0, netAfterReturn - paid);
+      const cur = map.get(key) || {
+        key,
+        name,
+        phone,
+        bills: 0,
+        billed: 0,
+        paid: 0,
+        due: 0,
+        lastDate: s.created_at.slice(0, 10),
+      };
+      cur.bills += 1;
+      cur.billed += netAfterReturn;
+      cur.paid += Math.min(paid, netAfterReturn);
+      cur.due += due;
+      if (s.created_at.slice(0, 10) > cur.lastDate) cur.lastDate = s.created_at.slice(0, 10);
+      map.set(key, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.due - a.due || b.billed - a.billed);
+  }, [recentSales]);
 
   const getFefoBatch = (medicine: Medicine): Batch | null => {
     if (!medicine.batches || medicine.batches.length === 0) return null;
@@ -281,6 +324,70 @@ export default function BillingPOSPage() {
     }
   };
 
+  const handleCollectDue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectingSale) return;
+    const amt = parseFloat(collectAmt) || 0;
+    if (amt <= 0) return;
+
+    setIsSubmitting(true);
+    const res = await collectSalePayment({
+      sale_id: collectingSale.id,
+      amount: amt,
+      payment_method: collectMethod,
+      user: user ? { id: user.id, name: user.full_name } : undefined,
+    });
+    setIsSubmitting(false);
+    if (res.success) {
+      setSuccessMsg(`Collected ${currencySymbol}${amt.toFixed(2)} against Bill #${collectingSale.bill_number}.`);
+      setCollectingSale(null);
+      setCollectAmt('');
+      loadAll();
+    } else {
+      setErrorMsg(res.error || 'Failed to collect payment');
+    }
+  };
+
+  const handleConfirmReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returningSale) return;
+    const returnItems = (returningSale.items || [])
+      .map((it) => ({
+        medicine_id: it.medicine_id,
+        batch_id: it.batch_id,
+        quantity: Math.min(it.quantity, Math.max(0, returnQtys[it.id] || 0)),
+        unit_price: it.unit_price,
+        tax_percentage: it.tax_percentage,
+        medicine_name: it.medicine_name,
+      }))
+      .filter((it) => it.quantity > 0);
+
+    if (returnItems.length === 0) {
+      setErrorMsg('Enter at least 1 unit to return.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const res = await recordSaleReturn({
+      sale_id: returningSale.id,
+      reason: returnReason.trim() || `Medicine return on Bill #${returningSale.bill_number}`,
+      items: returnItems,
+      user: user ? { id: user.id, name: user.full_name } : undefined,
+    });
+    setIsSubmitting(false);
+    if (res.success) {
+      setSuccessMsg(
+        `Processed return of ${currencySymbol}${(res.refunded_amount || 0).toFixed(2)} on Bill #${returningSale.bill_number}. Stock restored to batch.`
+      );
+      setReturningSale(null);
+      setReturnQtys({});
+      setReturnReason('');
+      loadAll();
+    } else {
+      setErrorMsg(res.error || 'Failed to process return');
+    }
+  };
+
   const handleExportBills = () => {
     const header = ['Bill Number', 'Customer', 'Date', 'Payment', 'Net Amount'];
     const rows = filteredSales.map((s) =>
@@ -411,6 +518,18 @@ export default function BillingPOSPage() {
           >
             <History className="w-3.5 h-3.5" />
             <span>Order &amp; Bill List ({recentSales.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('dues')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-extrabold transition ${
+              activeView === 'dues'
+                ? 'bg-[#132A24] text-white shadow-xs'
+                : 'text-gray-600 hover:text-[#132A24]'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Patients &amp; Credit Dues ({orderMetrics.creditOrders})</span>
           </button>
         </div>
 
@@ -868,56 +987,288 @@ export default function BillingPOSPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredSales.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#F5F7F6]/70">
-                      <td className="px-4 py-3 font-mono font-bold text-[#132A24] whitespace-nowrap">
-                        {s.bill_number}
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-gray-800">
-                        {s.customer_name || 'Counter Patient'}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-gray-500 hidden sm:table-cell whitespace-nowrap">
-                        {s.created_at.slice(0, 10)}
-                      </td>
-                      <td className="px-4 py-3 text-gray-600 hidden md:table-cell">
-                        {(s.items || [])
-                          .map((it) => `${it.medicine_name} (${it.quantity})`)
-                          .join(', ') || '-'}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-[#132A24] whitespace-nowrap">
-                        {currencySymbol}{s.net_amount.toFixed(2)}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            s.payment_method === 'credit'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {s.payment_method}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCompletedSale(s);
-                            setReceiptOpen(true);
-                          }}
-                          className="p-1.5 rounded-lg text-gray-500 hover:text-[#132A24] hover:bg-gray-100 inline-flex items-center gap-1"
-                          title="View / Print Receipt"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredSales.map((s) => {
+                    const paidAmt = s.paid_amount ?? (s.payment_method === 'credit' ? 0 : s.net_amount);
+                    const netAfterReturn = Math.max(0, s.net_amount - (s.returned_amount || 0));
+                    const dueAmt = Math.max(0, netAfterReturn - paidAmt);
+
+                    return (
+                      <tr key={s.id} className="hover:bg-[#F5F7F6]/70">
+                        <td className="px-4 py-3 font-mono font-bold text-[#132A24] whitespace-nowrap">
+                          {s.bill_number}
+                          {(s.returned_amount || 0) > 0 && (
+                            <span className="block text-[10px] font-bold text-rose-600">
+                              Returned: -{currencySymbol}{(s.returned_amount || 0).toFixed(2)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-gray-800">
+                          {s.customer_name || 'Counter Patient'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-gray-500 hidden sm:table-cell whitespace-nowrap">
+                          {s.created_at.slice(0, 10)}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600 hidden md:table-cell">
+                          {(s.items || [])
+                            .map((it) => `${it.medicine_name} (${it.quantity})`)
+                            .join(', ') || '-'}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold text-[#132A24] whitespace-nowrap">
+                          {currencySymbol}{netAfterReturn.toFixed(2)}
+                          {dueAmt > 0.01 && (
+                            <span className="block text-[10px] text-amber-700">
+                              Due: {currencySymbol}{dueAmt.toFixed(2)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              dueAmt > 0.01
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {dueAmt > 0.01 ? (paidAmt > 0 ? 'Partial Due' : 'Credit Due') : s.payment_method}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                          {dueAmt > 0.01 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollectingSale(s);
+                                setCollectAmt(dueAmt.toFixed(2));
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-[#D9F378] hover:bg-[#CBE961] text-[#132A24] text-[10px] font-extrabold inline-flex items-center"
+                            >
+                              Collect
+                            </button>
+                          )}
+                          {(s.items || []).length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReturningSale(s);
+                                setReturnQtys({});
+                                setReturnReason('');
+                              }}
+                              className="p-1.5 rounded-lg text-gray-500 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center"
+                              title="Process Medicine Return"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCompletedSale(s);
+                              setReceiptOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg text-gray-500 hover:text-[#132A24] hover:bg-gray-100 inline-flex items-center gap-1"
+                            title="View / Print Receipt"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* PATIENTS & CREDIT DUES VIEW */}
+      {activeView === 'dues' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-gray-200/70 shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#132A24]">Patient Directory &amp; Outstanding Credit</h2>
+                <p className="text-xs text-gray-400">Track repeat patients and collect pending credit bills</p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-800 font-mono text-xs font-extrabold">
+                Total Credit Due: {currencySymbol}{orderMetrics.totalCreditDue.toFixed(2)}
+              </span>
+            </div>
+
+            {customerLedger.length === 0 ? (
+              <div className="p-10 text-center text-xs text-gray-400">
+                No patient billing history yet. Bills generated in Counter POS build this ledger automatically.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#EFF2F1] text-gray-600 font-bold uppercase text-[11px]">
+                    <tr>
+                      <th className="px-4 py-3">Patient Name</th>
+                      <th className="px-4 py-3">Phone</th>
+                      <th className="px-4 py-3 text-right">Bills</th>
+                      <th className="px-4 py-3 text-right">Total Billed</th>
+                      <th className="px-4 py-3 text-right">Collected</th>
+                      <th className="px-4 py-3 text-right">Credit Due</th>
+                      <th className="px-4 py-3 text-right">Last Visit</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {customerLedger.map((c) => (
+                      <tr key={c.key} className="hover:bg-[#F5F7F6]/70">
+                        <td className="px-4 py-3 font-bold text-[#132A24]">{c.name}</td>
+                        <td className="px-4 py-3 font-mono text-gray-500">{c.phone || '—'}</td>
+                        <td className="px-4 py-3 text-right font-mono">{c.bills}</td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold">{currencySymbol}{c.billed.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-emerald-700">{currencySymbol}{c.paid.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-amber-700">{currencySymbol}{c.due.toFixed(2)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-gray-400">{c.lastDate}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* COLLECT CREDIT PAYMENT MODAL */}
+      {collectingSale && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#132A24]">Collect Credit Payment</h3>
+                <p className="text-xs text-gray-500">
+                  {collectingSale.bill_number} • {collectingSale.customer_name || 'Patient'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setCollectingSale(null)}>
+                <X className="w-5 h-5 text-gray-400" />
+              </button>
+            </div>
+            <form onSubmit={handleCollectDue} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Amount Received ({currencySymbol})</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={collectAmt}
+                  onChange={(e) => setCollectAmt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200 font-mono text-sm font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(['cash', 'upi', 'card'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCollectMethod(m)}
+                    className={`py-2 rounded-xl border font-bold uppercase ${
+                      collectMethod === m
+                        ? 'bg-[#132A24] text-[#D9F378] border-[#132A24]'
+                        : 'bg-white text-gray-600 border-gray-200'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setCollectingSale(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-[#D9F378] text-[#132A24] font-extrabold"
+                >
+                  {isSubmitting ? 'Saving...' : 'Confirm Receipt'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* RETURN / REFUND ITEMS MODAL */}
+      {returningSale && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#132A24]">Return Medicines &amp; Refund</h3>
+                <p className="text-xs text-gray-500">
+                  {returningSale.bill_number} • Stock returns automatically to original FEFO batch
+                </p>
+              </div>
+              <button type="button" onClick={() => setReturningSale(null)}>
+                <X className="w-5 h-5 text-gray-400" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReturn} className="space-y-3 text-xs">
+              <div className="max-h-60 overflow-y-auto divide-y divide-gray-100 border border-gray-100 rounded-xl">
+                {(returningSale.items || []).map((it) => (
+                  <div key={it.id} className="p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-[#132A24] truncate">{it.medicine_name}</p>
+                      <p className="text-[11px] text-gray-400 font-mono">
+                        Sold: {it.quantity} × {currencySymbol}{it.unit_price.toFixed(2)} (Batch {it.batch_number})
+                      </p>
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max={it.quantity}
+                      value={returnQtys[it.id] || ''}
+                      onChange={(e) =>
+                        setReturnQtys((prev) => ({
+                          ...prev,
+                          [it.id]: Math.min(it.quantity, Math.max(0, parseInt(e.target.value, 10) || 0)),
+                        }))
+                      }
+                      placeholder="0"
+                      className="w-20 px-2.5 py-1.5 rounded-lg bg-[#F5F7F6] border border-gray-200 text-right font-mono font-bold"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div>
+                <label className="block font-bold text-gray-700 mb-1">Return Reason</label>
+                <input
+                  type="text"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder="e.g. Doctor changed prescription"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F5F7F6] border border-gray-200"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setReturningSale(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 font-bold text-gray-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold"
+                >
+                  {isSubmitting ? 'Processing...' : 'Process Return & Restore Stock'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
